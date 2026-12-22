@@ -28,13 +28,14 @@ def configure(path):
 def generate(root, channels, fetch=False, *, offline=False):
     with closing(library.connect(root)) as db:
         now = int(time.time())
-        changed = set() if offline else library.index(db, channels, now, fetch)
+        scanned_sources = set() if offline else library.index(db, channels, now, fetch)
         pools = {}
         for channel in channels:
             n = channel["number"]
             protected = {r["video"] for r in timeline.previous(root, n)
                          if datetime.fromisoformat(r["finish"]).timestamp() > now}
-            pools[n] = library.prepare_pool(db, root, channel, protected, now, changed, offline=offline)
+            pools[n] = library.prepare_pool(db, root, channel, protected, now,
+                                            scanned_sources, offline=offline)
         plans = []
         clock = datetime.now(UTC)
         for channel in channels:

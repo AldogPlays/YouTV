@@ -152,13 +152,26 @@ class LibraryTests(unittest.TestCase):
             library.store(self.db, self.root, path, dict(id=key), 101, 10)
 
     def test_online_generation_refills_missing_media_before_next_scan(self):
-        channel = dict(self.channel, name="One")
         self.seed(self.key)
         media = self.root / "media" / f"{self.key}.mp4"
         media.unlink()
+        self.generate_after_scan([dict(self.channel, name="One")])
+        self.assertEqual(media.read_bytes(), b"restored")
+        self.assertEqual(timeline.previous(self.root, 101)[0]["video"], self.key)
+
+    def test_new_channel_repairs_damaged_shared_media_before_reuse(self):
+        self.seed(self.key)
+        (self.root / "media" / f"{self.key}.mp4").write_bytes(b"")
+        self.generate_after_scan([dict(self.channel, number=102, name="Two"),
+                                  dict(self.channel, name="One")])
+        for number in (101, 102):
+            self.assertEqual(timeline.previous(self.root, number)[0]["video"], self.key)
+
+    def generate_after_scan(self, channels):
+        media = self.root / "media" / f"{self.key}.mp4"
         scan = subprocess.CompletedProcess([], 0, json.dumps({"id": self.key}))
         with patch("subprocess.run", return_value=scan):
-            library.index(self.db, [channel], int(time.time()))
+            library.index(self.db, channels, int(time.time()))
 
         def download(args, **kwargs):
             target = Path(args[args.index("-o") + 1]).parent / media.name
@@ -170,9 +183,7 @@ class LibraryTests(unittest.TestCase):
                  "streams": [{"codec_type": "audio"}, {"codec_type": "video"}]}
         with patch("subprocess.run", side_effect=download), \
              patch("subprocess.check_output", return_value=json.dumps(probe).encode()):
-            youtv.generate(self.root, [channel])
-        self.assertEqual(media.read_bytes(), b"restored")
-        self.assertEqual(timeline.previous(self.root, 101)[0]["video"], self.key)
+            youtv.generate(self.root, channels)
 
     def test_offline_generation_keeps_previous_guide_when_pool_is_damaged(self):
         channel = dict(self.channel, name="One")

@@ -63,17 +63,17 @@ def scan(db, source, now):
 
 
 def index(db, channels, now, force=False):
-    changed = set()
+    scanned_sources = set()
     for source in dict.fromkeys(s for c in channels for s in c["sources"]):
         last = db.execute("SELECT checked FROM scans WHERE source=?", (source,)).fetchone()
         if not force and last and now - last[0] < 12 * 3600:
             continue
         try:
             scan(db, source, now)
-            changed.add(source)
+            scanned_sources.add(source)
         except (subprocess.SubprocessError, OSError, ValueError) as error:
             print(f"Refresh failed for {source}: {error}. Keeping the catalogue.", flush=True)
-    return changed
+    return scanned_sources
 
 
 def inspect_video(path):
@@ -145,6 +145,13 @@ def release(db, root, channel, row):
             (root / "media" / row["file"]).unlink(missing_ok=True)
 
 
+def intact_media(root, row):
+    if not row["file"]:
+        return False
+    path = root / "media" / row["file"]
+    return path.is_file() and path.stat().st_size == row["bytes"]
+
+
 def refresh(db, root, channel, protected, now):
     number = channel["number"]
     limit = int(channel.get("cache_gib", 10) * GIB)
@@ -171,7 +178,7 @@ def refresh(db, root, channel, protected, now):
         picks = list({rows[0]["video"]: rows[0] for rows in choices.values()}.values())
     for row in picks:
         key = row["video"]
-        reusable = row["file"] and (root / "media" / row["file"]).is_file()
+        reusable = intact_media(root, row)
         needed = row["bytes"] if reusable else max(row["bytes"] or 0, min(GIB, limit // 4))
         if needed > limit:
             continue
@@ -206,13 +213,13 @@ def playable(db, root, channel):
     for row in members(db, channel["number"]):
         if row["video"] not in allowed:
             continue
-        path = root / "media" / row["file"]
-        if not path.is_file() or path.stat().st_size != row["bytes"]:
+        if not intact_media(root, row):
             with db:
                 db.execute("DELETE FROM pool WHERE video=?", (row["video"],))
                 db.execute("UPDATE episodes SET file=NULL WHERE video=?", (row["video"],))
             continue
         video = row["video"]
+        path = root / "media" / row["file"]
         result[video] = dict(row, path=str(path.absolute()),
                              url=f"https://www.youtube.com/watch?v={video}",
                              thumbnail=f"https://i.ytimg.com/vi/{video}/maxresdefault.jpg")
@@ -228,9 +235,9 @@ def playable(db, root, channel):
     return result
 
 
-def prepare_pool(db, root, channel, protected, now, changed, *, offline):
+def prepare_pool(db, root, channel, protected, now, scanned_sources, *, offline):
     videos = playable(db, root, channel)
-    if not offline and (not videos or changed.intersection(channel["sources"])):
+    if not offline and (not videos or scanned_sources.intersection(channel["sources"])):
         refresh(db, root, channel, protected, now)
         videos = playable(db, root, channel)
     return videos
