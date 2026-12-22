@@ -85,6 +85,30 @@ class PlaybackTests(unittest.TestCase):
         new = timeline.schedule(changed, first, self.now, 2)
         self.assertEqual(datetime.fromisoformat(new[0]["finish"]), self.now+timedelta(seconds=100))
 
+    def test_reused_feed_contains_only_configured_channels(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            rows = timeline.schedule(self.videos, [], self.now, 1)
+            plans = [(dict(number=n, name=str(n)), self.videos, rows) for n in (101, 102)]
+            broadcast.publish_lineup(root, plans)
+            broadcast.publish_lineup(root, plans[:1])
+            broadcast.publish_lineup(root, plans[:1])
+            current = root / "current"
+            self.assertEqual({p.name for p in (current / "xmltv").iterdir()}, {"youtv.101.xml"})
+            self.assertFalse((current / "102").exists())
+            self.assertEqual(timeline.previous(root, 102), [])
+            self.assertEqual(timeline.previous(root, 101), rows)
+
+    def test_published_lineup_supersedes_legacy_channel_schedules(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            rows = timeline.schedule(self.videos, [], self.now, 1)
+            (root / "102").mkdir()
+            (root / "102/schedule.json").write_text(json.dumps(rows))
+            self.assertEqual(timeline.previous(root, 102), rows)
+            broadcast.publish_lineup(root, [(dict(number=101, name="One"), self.videos, rows)])
+            self.assertEqual(timeline.previous(root, 102), [])
+
     def test_history_and_publication_recovery(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

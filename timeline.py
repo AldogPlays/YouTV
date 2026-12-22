@@ -61,9 +61,8 @@ def remember(folder, rows, now):
 
 
 def previous(root, number):
-    state = root / "current" / str(number) / "schedule.json"
-    if not state.exists():
-        state = root / str(number) / "schedule.json"
+    current = root / "current"
+    state = (current if current.exists() else root) / str(number) / "schedule.json"
     return json.loads(state.read_text()) if state.exists() else []
 
 

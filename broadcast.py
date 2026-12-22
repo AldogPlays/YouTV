@@ -2,6 +2,7 @@
 from datetime import datetime
 import json
 import os
+import shutil
 import xml.etree.ElementTree as ET
 
 
@@ -64,6 +65,11 @@ def publish_lineup(root, plans):
     # for both playout and XMLTV. No absolute host paths survive a migration.
     current = root / "current"
     slot = root / ("feed-b" if current.is_symlink() and current.readlink().name == "feed-a" else "feed-a")
+    # A reused slot can still contain schedules and guides for removed Channels.
+    if slot.exists():
+        if current.exists() and slot.samefile(current):
+            raise OSError("Refusing to clear the active lineup")
+        shutil.rmtree(slot)
     lineup = [channel_files(slot, *plan) for plan in plans]
     document(slot / "lineup.json", "lineup", "0.0.1", channels=lineup,
              server=dict(bind_address=os.getenv("YOUTV_BIND", "0.0.0.0"), port=8409),
