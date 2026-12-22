@@ -1,0 +1,16 @@
+# Copy to channels.toml and supply at least one creator /videos or playlist URL per channel.
+[[channels]]
+number = 101
+name = "Technology"
+height = 1080
+cache_gib = 10
+freshness = 2.0
+sources = []
+
+[[channels]]
+number = 102
+name = "Gaming & Personality"
+height = 1080
+cache_gib = 10
+freshness = 2.0
+sources = []

@@ -1,0 +1,27 @@
+[[channels]]
+number = 101
+name = "Technology"
+freshness = 2.0
+height = 1080
+cache_gib = 10
+sources = [
+  "https://www.youtube.com/@optimumtech/videos",
+  "https://www.youtube.com/@LinusTechTips/videos",
+  "https://www.youtube.com/@TechnoTim/videos",
+  "https://www.youtube.com/@DammitJeff/videos",
+  "https://www.youtube.com/@JeffGeerling/videos",
+  "https://www.youtube.com/@GeerlingEngineering/videos",
+  "https://www.youtube.com/@Level2Jeff/videos",
+]
+
+[[channels]]
+number = 102
+name = "Gaming & Personality"
+freshness = 2.0
+height = 1080
+cache_gib = 10
+sources = [
+  "https://www.youtube.com/@GeneralSam/videos",
+  "https://www.youtube.com/@SeneralGam/videos",
+  "https://www.youtube.com/@SovietWomble/videos",
+]

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+export PATH="$PWD/.runtime/docker/bin:$PATH"
+export DOCKER_HOST="unix://${XDG_RUNTIME_DIR}/docker.sock"
+exec .runtime/docker/bin/docker compose "$@"

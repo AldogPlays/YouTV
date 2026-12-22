@@ -1,0 +1,5 @@
+/data/
+/.jellyfin-key
+__pycache__/
+.runtime/
+.env

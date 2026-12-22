@@ -1,0 +1,245 @@
+"""Shared YouTube catalogue and bounded per-channel media pools."""
+import json
+import random
+import re
+import sqlite3
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+GIB = 1024**3
+YTDLP = ["yt-dlp", "--ignore-config", "--js-runtimes", "node", "--no-progress",
+         "--socket-timeout", "15", "--retries", "2", "--fragment-retries", "2"]
+ID = re.compile(r"[\w-]{11}", re.ASCII)
+PAGE = 50
+
+
+def connect(root):
+    root.mkdir(exist_ok=True, parents=True)
+    db = sqlite3.connect(root / "catalogue.sqlite3", timeout=30)
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS episodes (
+            video TEXT PRIMARY KEY, title TEXT, creator TEXT, published INTEGER,
+            duration INTEGER, description TEXT, file TEXT, bytes INTEGER,
+            added INTEGER, failure TEXT, retry INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS sources (
+            source TEXT, video TEXT, PRIMARY KEY(source,video));
+        CREATE TABLE IF NOT EXISTS scans (
+            source TEXT PRIMARY KEY, cursor INTEGER, checked INTEGER);
+        CREATE TABLE IF NOT EXISTS pool (
+            channel INTEGER, video TEXT, PRIMARY KEY(channel,video));
+    """)
+    return db
+
+
+def scan(db, source, now):
+    # Always revisit the head. Overlap older pages to tolerate moving positions.
+    last = db.execute("SELECT cursor FROM scans WHERE source=?", (source,)).fetchone()
+    pos = last[0] if last else 1
+    items = f"1:{PAGE}" if pos == 1 else f"1:10,{pos}:{pos + PAGE - 1}"
+    result = subprocess.run(YTDLP + ["--flat-playlist", "--playlist-items", items,
+        "--extractor-args", "youtubetab:approximate_date", "-J", "--", source],
+        text=True, capture_output=True, check=True, timeout=120)
+    data = json.loads(result.stdout)
+    entries = data.get("entries", [data])
+    if not entries:
+        raise ValueError("no entries returned")
+    with db:
+        for item in entries:
+            if not item or not ID.fullmatch(item.get("id") or ""):
+                continue
+            video = item["id"]
+            db.execute("""INSERT OR IGNORE INTO episodes(video,title,creator,published,duration)
+                VALUES(?,?,?,?,?)""", (video, item.get("title") or video,
+                item.get("channel") or data.get("channel"), item.get("timestamp"),
+                round(1000 * (item.get("duration") or 0))))
+            db.execute("INSERT OR IGNORE INTO sources VALUES(?,?)", (source, video))
+        full = len(entries) >= PAGE + (10 if pos > 1 else 0)
+        cursor = pos + PAGE - 5 if full else 1
+        db.execute("INSERT OR REPLACE INTO scans VALUES(?,?,?)", (source, cursor, now))
+    print(f"Indexed {source}: {len(entries)} entries, next offset {cursor}", flush=True)
+
+
+def index(db, channels, now, force=False):
+    changed = set()
+    for source in dict.fromkeys(s for c in channels for s in c["sources"]):
+        last = db.execute("SELECT checked FROM scans WHERE source=?", (source,)).fetchone()
+        if not force and last and now - last[0] < 12 * 3600:
+            continue
+        try:
+            scan(db, source, now)
+            changed.add(source)
+        except (subprocess.SubprocessError, OSError, ValueError) as error:
+            print(f"Refresh failed for {source}: {error}. Keeping the catalogue.", flush=True)
+    return changed
+
+
+def inspect_video(path):
+    raw = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
+        "format=duration:stream=codec_type", "-of", "json", str(path)], timeout=30)
+    probe = json.loads(raw)
+    if not {"audio", "video"} <= {s["codec_type"] for s in probe["streams"]}:
+        raise ValueError("incomplete media")
+    duration = round(float(probe["format"]["duration"]) * 1000)
+    if duration < 1000:
+        raise ValueError("invalid duration")
+    return duration
+
+
+def store(db, root, path, info, channel, room):
+    video = info["id"]
+    if not ID.fullmatch(video) or path.stem != video:
+        raise ValueError("unexpected video ID")
+    size = path.stat().st_size
+    if size > room:
+        raise ValueError("cache limit")
+    duration = inspect_video(path)
+    if info.get("duration") and duration < info["duration"] * 1000 - 3000:
+        raise ValueError("incomplete download")
+    target = root / "media" / path.name
+    target.parent.mkdir(exist_ok=True)
+    path.replace(target)
+    with db:
+        db.execute("""INSERT OR REPLACE INTO episodes
+          (video,title,creator,published,duration,description,file,bytes,added)
+          VALUES(?,?,?,?,?,?,?,?,?)""", (video, info.get("title") or video, info.get("channel"),
+          info.get("timestamp"), duration, (info.get("description") or "")[:600],
+          target.name, size, int(time.time())))
+        db.execute("INSERT OR IGNORE INTO pool VALUES(?,?)", (channel, video))
+
+
+def fetch(db, root, channel, video, room):
+    with tempfile.TemporaryDirectory(dir=root) as scratch:
+        result = subprocess.run(YTDLP + ["--no-playlist", "--abort-on-unavailable-fragments",
+            "--limit-rate", "5M", "--merge-output-format", "mkv",
+            "--max-filesize", str(room), "--write-info-json", "-f",
+            "bv[height<=1080][height>=900][vcodec^=avc]+ba[acodec^=mp4a]/bv*[height<=1080]+ba/b[height<=1080]", "-o", scratch + "/%(id)s.%(ext)s",
+            "--", "https://www.youtube.com/watch?v=" + video],
+            text=True, capture_output=True, timeout=3600)
+        if result.returncode:
+            text = result.stderr.lower()
+            reason = "age restricted" if "confirm your age" in text or "age-restricted" in text else (
+                "sign-in required" if "sign in" in text else "download failed")
+            raise ValueError(reason)
+        path = next((p for p in Path(scratch).glob(video + ".*")
+                     if p.suffix in {".webm", ".mp4", ".mkv", ".mov"} and p.stem == video), None)
+        if not path:
+            raise ValueError("size limit or unavailable")
+        store(db, root, path, json.loads(path.with_suffix(".info.json").read_text()), channel, room)
+
+
+def members(db, channel):
+    return db.execute("""SELECT e.* FROM episodes e JOIN pool p USING(video)
+        WHERE p.channel=? AND e.file IS NOT NULL ORDER BY e.added, e.video""",
+        (channel,)).fetchall()
+
+
+def release(db, root, channel, row):
+    # A channel gives up its own copy only. Other channels may still depend on it.
+    with db:
+        db.execute("DELETE FROM pool WHERE channel=? AND video=?", (channel, row["video"]))
+        if not db.execute("SELECT 1 FROM pool WHERE video=?", (row["video"],)).fetchone():
+            db.execute("UPDATE episodes SET file=NULL WHERE video=?", (row["video"],))
+            (root / "media" / row["file"]).unlink(missing_ok=True)
+
+
+def refresh(db, root, channel, protected, now):
+    number = channel["number"]
+    limit = int(channel.get("cache_gib", 10) * GIB)
+    current = members(db, number)
+    room = limit - sum(r["bytes"] for r in current)
+    choices = {}
+    for source in channel["sources"]:
+        rows = db.execute("""SELECT e.* FROM episodes e JOIN sources s USING(video)
+            WHERE source=? AND retry<=? AND video NOT IN (SELECT video FROM pool WHERE channel=?)
+            ORDER BY published DESC, video""", (source, now, number)).fetchall()
+        if rows:
+            choices[source] = rows
+    if not choices:
+        return
+    # For a cold start, take one per source. Then add at most two per cycle.
+    # Pick from the recent releases first, and draw an older video independently.
+    if current:
+        candidates = {r["video"]: r for rows in choices.values() for r in rows}
+        ordered = sorted(candidates.values(), key=lambda r: r["published"] or 0, reverse=True)
+        picks = ordered[:1]
+        if len(ordered) > 1:
+            picks.append(random.choice(ordered[max(1, len(ordered)//2):]))
+    else:
+        picks = list({rows[0]["video"]: rows[0] for rows in choices.values()}.values())
+    for row in picks:
+        key = row["video"]
+        reusable = row["file"] and (root / "media" / row["file"]).is_file()
+        needed = row["bytes"] if reusable else max(row["bytes"] or 0, min(GIB, limit // 4))
+        if needed > limit:
+            continue
+        while room < needed and current:
+            victim = current.pop(0)
+            if victim["video"] in protected or len(members(db, number)) < 2:
+                continue
+            release(db, root, number, victim)
+            room += victim["bytes"]
+        if room < needed:
+            print(f"Channel {number}: cache full, deferring {key}", flush=True)
+            continue
+        try:
+            if reusable:
+                with db:
+                    db.execute("INSERT INTO pool VALUES(?,?)", (number, key))
+            else:
+                fetch(db, root, number, key, room)
+            room -= db.execute("SELECT bytes FROM episodes WHERE video=?", (key,)).fetchone()[0]
+        except (ValueError, OSError, subprocess.SubprocessError, KeyError) as error:
+            print(f"Channel {number}: skipped {key}: {error}", flush=True)
+            delay = 30 * 86400 if str(error) == "age restricted" else 86400
+            with db:
+                db.execute("UPDATE episodes SET retry=?, failure=? WHERE video=?",
+                           (now + delay, str(error)[:160], key))
+
+
+def playable(db, root, channel):
+    result = {}
+    allowed = {row[0] for source in channel["sources"] for row in db.execute(
+        "SELECT video FROM sources WHERE source=?", (source,))}
+    for row in members(db, channel["number"]):
+        if row["video"] not in allowed:
+            continue
+        path = root / "media" / row["file"]
+        if not path.is_file() or path.stat().st_size != row["bytes"]:
+            with db:
+                db.execute("DELETE FROM pool WHERE video=?", (row["video"],))
+                db.execute("UPDATE episodes SET file=NULL WHERE video=?", (row["video"],))
+            continue
+        video = row["video"]
+        result[video] = dict(row, path=str(path.absolute()),
+                             url=f"https://www.youtube.com/watch?v={video}",
+                             thumbnail=f"https://i.ytimg.com/vi/{video}/maxresdefault.jpg")
+    # Stop extending the oldest file near capacity. Honour all published
+    # airings until they expire, even when the whole pool is scheduled.
+    limit = int(channel.get("cache_gib", 10) * GIB)
+    remaining = sum(item["bytes"] for item in result.values())
+    for item in list(result.values())[:-1]:
+        if remaining < limit * 0.85:
+            break
+        item["retiring"] = True
+        remaining -= item["bytes"]
+    return result
+
+
+def status(db, channels):
+    total, cached, size = db.execute(
+        "SELECT count(*), count(file), sum(bytes) FILTER (WHERE file IS NOT NULL) FROM episodes"
+    ).fetchone()
+    print(f"Catalogue: {total} unique videos, {cached} on disk ({(size or 0)/GIB:.2f} GiB)")
+    for channel in channels:
+        rows = members(db, channel["number"])
+        used = sum(r["bytes"] for r in rows) / GIB
+        print(f'{channel["number"]} {channel["name"]}: {len(rows)} cached, '
+              f'{used:.2f}/{channel.get("cache_gib", 10)} GiB')
+        for source in channel["sources"]:
+            count = db.execute("SELECT count(*) FROM sources WHERE source=?", (source,)).fetchone()[0]
+            print(f"  {count:5} indexed  {source}")
+    for row in db.execute("SELECT video, title, failure FROM episodes WHERE failure IS NOT NULL"):
+        print(f'Skipped {row["video"]}: {row["failure"]} — {row["title"]}')

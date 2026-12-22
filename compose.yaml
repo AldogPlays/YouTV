@@ -1,0 +1,32 @@
+services:
+  scheduler:
+    build: .
+    user: "${YOUTV_USER:-1000:1000}"
+    init: true
+    tmpfs:
+      - /tmp
+    environment:
+      YOUTV_READY: /tmp/ready
+      YOUTV_HLS: /tmp
+    volumes:
+      - ./channels.toml:/app/channels.toml:ro
+      - ${YOUTV_DATA:-./data}:/app/data
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 5s
+      retries: 120
+    restart: unless-stopped
+  broadcaster:
+    image: ersatztv/next:v0.2.11
+    user: "${YOUTV_USER:-1000:1000}"
+    depends_on:
+      scheduler:
+        condition: service_healthy
+    command: ["/app/data/current/lineup.json"]
+    volumes:
+      - ${YOUTV_DATA:-./data}:/app/data:ro
+    tmpfs:
+      - /tmp
+    ports:
+      - "${YOUTV_ADDRESS:-127.0.0.1}:${YOUTV_PORT:-8409}:8409"
+    restart: unless-stopped

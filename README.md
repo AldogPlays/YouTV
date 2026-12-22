@@ -1,0 +1,68 @@
+# YouTV
+
+YouTV downloads a small local pool with yt-dlp and publishes a continuous schedule and guide. ErsatzTV Next streams on demand. Jellyfin remains the player.
+
+## Laptop
+
+This NixOS checkout uses a rootless Docker user service. Run these commands in the checkout.
+
+```sh
+./compose-local ps
+./compose-local logs --tail 30
+./compose-local up -d --build --wait
+```
+
+Run `./compose-local exec scheduler python youtv.py --status` to inspect indexed counts, cache use and failed downloads.
+
+The launcher selects the local Docker client and user socket. The daemon starts at user login. The laptop must be awake and on its configured LAN address. Check with `systemctl --user status youtv-docker`. The original temporary firewall exception is separate from Docker and may need restoring after a firewall reload or reboot. Restrict inbound TCP 8409 to the Jellyfin host. Keep the port private because the feeds are unauthenticated.
+
+## Docker Compose or TrueNAS
+
+1. Copy the checkout including Dockerfile, compose.yaml, channels.toml and youtv.py. Copy .env.example to .env and set YOUTV_ADDRESS to the server's LAN IPv4 address. The default binds only to localhost.
+2. Set YOUTV_DATA to a dedicated local dataset path. Create it first. Set YOUTV_USER to the numeric UID:GID that owns it. The default is 1000:1000. Only use 0:0 with rootless Docker where that maps to the unprivileged daemon owner.
+3. To migrate, stop the source stack with `./compose-local stop`. Copy the **contents** of the active YOUTV_DATA directory including SQLite files, schedules, media, download archives and sidecars to the new dataset. Preserve the channel numbers. Do not copy the laptop's .env or .runtime. Preserve relative symlinks, including current. Keep just one writer.
+4. Run `docker compose up -d --build --wait` from the project directory. Check `docker compose ps` and `docker compose logs --tail 30`. On a host without a build service, build the scheduler image separately and set its image reference in Compose.
+5. After testing both feeds from the Jellyfin network, update the host in Jellyfin if the address changed. Leave the old dataset intact until playback is verified.
+
+## Jellyfin
+
+| Dashboard → Live TV | URL |
+| --- | --- |
+| M3U Tuner | `http://HOST:8409/channels.m3u` |
+| XMLTV provider | `http://HOST:8409/xmltv.xml` |
+
+Use the broadcaster's LAN address for HOST. Refresh guide data after a lineup change. Stable guide IDs are `youtv.101`, `youtv.102`, etc. For an independent playback check, open `http://HOST:8409/channel/101.m3u8` in VLC and confirm actual programme content.
+
+## Channels and storage
+
+Configure each channel in [channels.toml](channels.toml) with a unique positive number, name and public YouTube sources. Prefer creator videos tabs and playlists you have permission to use. Each channel has independent settings.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| height | 1080 | Broadcast at 1080p or 720p. The shared library downloads up to 1080p. |
+| freshness | 2 | New uploads start at this multiplier. The extra weight halves each week. Set to 1 for uniform weights. |
+| cache_gib | 10 | Maximum retained video bytes per channel in GiB. Leave additional disk space for metadata and temporary download and merge files. |
+
+Background transfers are limited to 5 MiB/s. Separate audio and video tracks merge into Matroska to avoid a second pass over large MP4 files.
+
+Every 12 hours the scheduler checks public uploads and advances through older entries, using overlapping pages of 50. A first run starts with one candidate per source. Subsequent refreshes try one recent and one older video per channel. Indexing an entry does not establish that it can be played. Dates may be approximate until download. Private, age-restricted, members-only or region-blocked uploads may be absent or fail. The downloader runs signed out. Failed candidates get a retry delay.
+
+Each video ID has a single entry in catalogue.sqlite3 and at most one retained file in media/. A shared file counts in full toward each channel using it. Near capacity, older files stop getting new airings. Current and published programmes stay protected until their slots expire. Media leaves disk only when the last channel releases it. Reducing a budget below protected usage takes time to drain. The catalogue outlives the files.
+
+Each numbered directory has its own history.sqlite3 recording scheduled starts regardless of viewing. The scheduler extends the next 24 hours hourly, avoiding recent repeats and varying creators when possible. It prepares the playout and XMLTV guide in an inactive directory before switching the current symlink. Keep both feed directories. YouTube hosts the guide artwork, so Jellyfin needs network access to fetch uncached thumbnails.
+
+## Operations
+
+Run these from the checkout. On this laptop use ./compose-local in place of docker compose.
+
+```sh
+docker compose exec scheduler python youtv.py --status
+docker compose logs --tail 40 scheduler
+docker compose up -d --build --force-recreate --wait
+```
+
+For a manual refresh, stop the scheduler, run `docker compose run --rm --no-deps scheduler python youtv.py --fetch`, then start the scheduler again. Only one scheduler may write the dataset. Restart the broadcaster after changing channel names, numbers or quality. Refresh Jellyfin guide data to see updated listings.
+
+The portable base Compose file uses software transcoding for incompatible streams. On this laptop .env selects compose.yaml and compose.vaapi.yaml with COMPOSE_FILE. The optional overlay maps /dev/dri/renderD128 for VA-API. Use it only on hosts with a suitable render device. The broadcaster copies compatible H.264 and AAC streams where possible. The scheduler does not need GPU access.
+
+Run `python3 -m unittest -v` with Python 3.11+ for offline tests.
