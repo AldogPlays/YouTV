@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 import sqlite3
 import subprocess
+import time
 from contextlib import closing
 import library
 import broadcast
@@ -125,6 +126,41 @@ class LibraryTests(unittest.TestCase):
         path.write_bytes(b"1234")
         with patch("library.inspect_video", return_value=50000):
             library.store(self.db, self.root, path, dict(id=key), 101, 10)
+
+    def test_online_generation_refills_missing_media_before_next_scan(self):
+        channel = dict(self.channel, name="One")
+        self.seed(self.key)
+        media = self.root / "media" / f"{self.key}.mp4"
+        media.unlink()
+        scan = subprocess.CompletedProcess([], 0, json.dumps({"id": self.key}))
+        with patch("subprocess.run", return_value=scan):
+            library.index(self.db, [channel], int(time.time()))
+
+        def download(args, **kwargs):
+            target = Path(args[args.index("-o") + 1]).parent / media.name
+            target.write_bytes(b"restored")
+            target.with_suffix(".info.json").write_text(json.dumps({"id": self.key}))
+            return subprocess.CompletedProcess(args, 0)
+
+        probe = {"format": {"duration": "3600"},
+                 "streams": [{"codec_type": "audio"}, {"codec_type": "video"}]}
+        with patch("subprocess.run", side_effect=download), \
+             patch("subprocess.check_output", return_value=json.dumps(probe).encode()):
+            youtv.generate(self.root, [channel])
+        self.assertEqual(media.read_bytes(), b"restored")
+        self.assertEqual(timeline.previous(self.root, 101)[0]["video"], self.key)
+
+    def test_offline_generation_keeps_previous_guide_when_pool_is_damaged(self):
+        channel = dict(self.channel, name="One")
+        self.seed(self.key)
+        with patch("subprocess.run", side_effect=AssertionError("offline network access")):
+            youtv.generate(self.root, [channel], offline=True)
+            guide = self.root / "current/xmltv/youtv.101.xml"
+            published = guide.read_bytes()
+            (self.root / "media" / f"{self.key}.mp4").write_bytes(b"")
+            with self.assertRaisesRegex(RuntimeError, "No playable media"):
+                youtv.generate(self.root, [channel], offline=True)
+            self.assertEqual(guide.read_bytes(), published)
 
     def test_one_download_two_channels_and_last_reference_eviction(self):
         self.seed(self.key)

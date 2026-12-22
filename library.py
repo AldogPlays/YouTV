@@ -228,6 +228,14 @@ def playable(db, root, channel):
     return result
 
 
+def prepare_pool(db, root, channel, protected, now, changed, *, offline):
+    videos = playable(db, root, channel)
+    if not offline and (not videos or changed.intersection(channel["sources"])):
+        refresh(db, root, channel, protected, now)
+        videos = playable(db, root, channel)
+    return videos
+
+
 def status(db, channels):
     total, cached, size = db.execute(
         "SELECT count(*), count(file), sum(bytes) FILTER (WHERE file IS NOT NULL) FROM episodes"

@@ -29,16 +29,16 @@ def generate(root, channels, fetch=False, *, offline=False):
     with closing(library.connect(root)) as db:
         now = int(time.time())
         changed = set() if offline else library.index(db, channels, now, fetch)
+        pools = {}
         for channel in channels:
             n = channel["number"]
             protected = {r["video"] for r in timeline.previous(root, n)
                          if datetime.fromisoformat(r["finish"]).timestamp() > now}
-            if not offline and (changed.intersection(channel["sources"]) or not library.members(db, n)):
-                library.refresh(db, root, channel, protected, now)
+            pools[n] = library.prepare_pool(db, root, channel, protected, now, changed, offline=offline)
         plans = []
         clock = datetime.now(UTC)
         for channel in channels:
-            videos = library.playable(db, root, channel)
+            videos = pools[channel["number"]]
             if not videos:
                 raise RuntimeError(f'No playable media for {channel["name"]}. Retaining previous guide.')
             plans.append((channel, videos, timeline.advance(root, channel, videos, clock)))
