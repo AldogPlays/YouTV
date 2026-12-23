@@ -99,4 +99,5 @@ def programming(root):
 def effective(root, channels):
     """Resolve missing fields for playout without materializing overrides in storage."""
     defaults = programming(root)
-    return [defaults | channel for channel in channels]
+    global_ids = configuration.settings(root, "exclusions").get("videos", [])
+    return [defaults | channel | {"global_excluded": global_ids} for channel in channels]

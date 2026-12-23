@@ -290,7 +290,7 @@ def unique_ms(pool):
 
 def population(db, root, channels):
     rows = []
-    for channel in channels:
+    for channel in preferences.effective(root, channels):
         pool = playable(db, root, channel, repair=False)
         rows.append(dict(number=channel["number"], name=channel["name"],
                          playable=len(pool), unique_ms=unique_ms(pool)))

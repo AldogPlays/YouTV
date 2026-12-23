@@ -9,9 +9,16 @@ import configuration
 import youtube_session
 from . import channels, discovery, health, onboarding, sources
 from . import notifications
+from . import catalogue
 
 
 def dispatch(root, method, path, query, body):
+    if path == "/api/library" and method == "POST":
+        catalogue.change(root, body)
+        downloads.wake.set()
+        return {"saved": True}
+    if path == "/api/library" and method == "GET":
+        return catalogue.listing(root, query)
     if path == "/api/notifications":
         return notifications.check(root, body if method == "POST" else None)
     if path == "/api/health" and method == "GET":
