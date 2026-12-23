@@ -178,3 +178,4 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 .tv-guide dialog h2 { font-size: 18px; clear: both }
 .tv-guide dialog img { display: block; width: 100%; margin: 12px 0 }
 .tv-guide dialog a { color: var(--accent) }
+.dashboard summary { color: var(--accent); cursor: pointer; font-weight: 600; margin-bottom: 12px }

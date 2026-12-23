@@ -63,6 +63,10 @@ Each numbered directory has its own history.sqlite3 recording scheduled starts r
 
 ## Operations
 
+Dashboard → Notifications shows active incidents and the last 50 resolutions. Checks run every minute. Low content means less than the configured Unique programming hours target. A second failed download attempt counts as persistent. Settings → Discord alerts accepts an optional Discord webhook. Connecting sends current incidents, including affected Channel numbers. Delivery retries independently of playback. Disconnect to remove the secret from the private volume.
+
+For immediate alerts when the entire scheduler process stops, use an external uptime monitor. The built-in monitor shares that process and reports gaps longer than two hours when it resumes.
+
 Run these from the checkout. On this laptop use ./compose-local in place of docker compose.
 
 ```sh
