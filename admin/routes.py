@@ -32,6 +32,9 @@ def dispatch(root, method, path, query, body):
         return onboarding.review(root, body)
     if method == "GET" and path == "/api/availability":
         return availability.read(root, configuration.load(root))
+    if method == "GET" and path == "/api/population":
+        with closing(library.connect(root)) as db:
+            return library.population(db, root, configuration.load(root))
     if method == "GET" and path == "/api/storage":
         with closing(library.connect(root)) as db:
             return storage.report(db, root, configuration.load(root))

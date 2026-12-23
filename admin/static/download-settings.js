@@ -12,10 +12,12 @@ export async function downloadSettings(panel) {
                 <option value="2160">2160p</option>
             </select></label>
             <label>Refresh Sources every (hours)<input name="scan_hours" type="number" min="1" max="168" required></label>
+            <label>Unique programming hours per Channel<input name="target_hours" type="number" min="1" max="8760" required></label>
             <label>Retry failed downloads<select name="auto_retry">
                 <option value="true">Automatically</option><option value="false">Manually</option>
             </select></label>
         </div>
+        <p>Channels can play after one Episode. Filling stops at the target or when space or eligible Episodes run out. The guide still covers 24 hours using repeats.</p>
         <p>Bandwidth is split evenly among configured slots. Download quality is independent of broadcast targets. Compatible streams can pass through at their original resolution.</p>
         <div class="fields">
             <label>Start (UTC)<input name="window_start" type="time"></label>
@@ -40,7 +42,7 @@ export async function downloadSettings(panel) {
     form.onsubmit = async event => {
         event.preventDefault();
         const body = Object.fromEntries(new FormData(form));
-        for (const key of ['concurrency', 'bandwidth_mib', 'quality', 'scan_hours']) body[key] = Number(body[key]);
+        for (const key of ['concurrency', 'bandwidth_mib', 'quality', 'scan_hours', 'target_hours']) body[key] = Number(body[key]);
         body.auto_retry = body.auto_retry === 'true';
         button.disabled = true;
         error.textContent = '';

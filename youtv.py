@@ -46,42 +46,66 @@ def _generate(root, channels, fetch, *, offline):
                 protected[n] = published
             except (ValueError, KeyError, TypeError, OSError):
                 statuses[n] = availability.describe(channel, error="Cannot read schedule or media.")
+
+        def publish():
+            plans = []
+            clock = datetime.fromtimestamp(time.time(), UTC)
+            for channel in channels:
+                n = channel["number"]
+                if n not in pools:
+                    continue
+                videos = pools[n]
+                for video in retiring.get(n, ()):
+                    if video in videos:
+                        videos[video]["retiring"] = True
+                statuses[n] = availability.describe(
+                    channel, len(videos), refresh_failed=bool(failures.intersection(channel["sources"])))
+                if not videos:
+                    continue
+                try:
+                    rows = timeline.advance(root, channel, videos, clock)
+                except (ValueError, KeyError, TypeError, OSError, sqlite3.Error):
+                    statuses[n] = availability.describe(channel, error="Cannot advance schedule or history.")
+                    continue
+                plans.append((channel, videos, rows))
+                print(f'{channel["name"]}: {len(videos)} videos ready', flush=True)
+            if offline and not plans and any((root / "current" / str(c["number"])).exists() for c in channels):
+                raise RuntimeError("No playable media. Retaining previous guide.")
+            withdrawn = deletion.withdraw(db, root, {c["number"] for c in channels}, clock)
+            broadcast.publish_lineup(root, plans, statuses=statuses)
+            deletion.cleanup(db, root, withdrawn)
+            for channel, _, rows in plans:
+                timeline.remember(root / str(channel["number"]), rows[:1], clock)
+                protected[channel["number"]] = {row["video"] for row in rows}
+            if ready_file := os.getenv("YOUTV_READY"):
+                Path(ready_file).touch()
+
         if not offline:
             ready = [c for c in channels if c["number"] in pools]
-            work = library.plan(db, root, ready, now, scanned_sources)
-            library.refresh_all(db, root, ready, protected, now, work)
+            work = library.plan(db, root, ready, now, scanned_sources, pools)
+            waiting = {n for n in pools if not pools[n]}
+            due = now + 3600
+            if any(pools.values()) and any(work.values()):
+                publish()
+
+            def progress(changed):
+                nonlocal due
+                for channel in ready:
+                    n = channel["number"]
+                    if n in changed:
+                        pools[n] = library.playable(db, root, channel, protected[n])
+                first = {n for n in waiting if pools[n]}
+                if first or time.time() >= due:
+                    waiting.difference_update(first)
+                    publish()
+                    due = time.time() + 3600
+
+            library.refresh_all(db, root, ready, protected, now, work, progress, pools)
             for channel in ready:
                 n = channel["number"]
                 if work[n]:
                     pools[n] = library.playable(db, root, channel, protected[n])
-        plans = []
-        clock = datetime.fromtimestamp(time.time(), UTC)
-        for channel in channels:
-            n = channel["number"]
-            if n not in pools:
-                continue
-            videos = pools[n]
-            for video in retiring.get(n, ()):
-                if video in videos:
-                    videos[video]["retiring"] = True
-            statuses[n] = availability.describe(
-                channel, len(videos), refresh_failed=bool(failures.intersection(channel["sources"])))
-            if not videos:
-                continue
-            try:
-                rows = timeline.advance(root, channel, videos, clock)
-            except (ValueError, KeyError, TypeError, OSError, sqlite3.Error):
-                statuses[n] = availability.describe(channel, error="Cannot advance schedule or history.")
-                continue
-            plans.append((channel, videos, rows))
-            print(f'{channel["name"]}: {len(videos)} videos ready', flush=True)
-        if offline and not plans and any((root / "current" / str(c["number"])).exists() for c in channels):
-            raise RuntimeError("No playable media. Retaining previous guide.")
-        withdrawn = deletion.withdraw(db, root, {c["number"] for c in channels}, clock)
-        broadcast.publish_lineup(root, plans, statuses=statuses)
-        deletion.cleanup(db, root, withdrawn)
-        for channel, _, rows in plans:
-            timeline.remember(root / str(channel["number"]), rows[:1], clock)
+        publish()
         return statuses
 
 
@@ -113,13 +137,9 @@ def run(root, args):
                 restart = False
                 try:
                     generate(root, channels, offline=True)
-                    if ready := os.getenv("YOUTV_READY"):
-                        Path(ready).touch()
                 except (RuntimeError, OSError) as exc:
                     print(f"Offline restart unavailable: {exc}", flush=True)
             generate(root, channels, args.fetch)
-            if ready := os.getenv("YOUTV_READY"):
-                Path(ready).touch()
             args.fetch = False
             delay = min(delay, preferences.window_delay(preferences.policy(root), int(time.time())) or delay)
         except (RuntimeError, OSError, ValueError, sqlite3.Error, ET.ParseError) as exc:
