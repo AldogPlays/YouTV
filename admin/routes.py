@@ -7,11 +7,13 @@ import library
 import availability
 import configuration
 import youtube_session
-from . import channels, discovery, health, onboarding, sources
+from . import channels, discovery, guide, health, onboarding, sources
 from . import notifications
 
 
 def dispatch(root, method, path, query, body):
+    if path == "/api/guide" and method == "GET":
+        return guide.listing(root)
     if path == "/api/notifications":
         return notifications.check(root, body if method == "POST" else None)
     if path == "/api/health" and method == "GET":
