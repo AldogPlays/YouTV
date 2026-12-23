@@ -1,8 +1,9 @@
 import {api} from './api.js';
+import {downloads} from './downloads.js';
 
 import {dashboard} from './dashboard.js';
 
-const pages = {dashboard};
+const pages = {dashboard, downloads};
 
 async function render() {
     const links = Array.from(document.querySelectorAll('nav a'));

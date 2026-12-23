@@ -21,6 +21,7 @@ def generate(root, channels, fetch=False, *, offline=False):
         now = int(time.time())
         failures = set()
         scanned_sources = set() if offline else library.index(db, channels, now, fetch, failures=failures)
+        work = {} if offline else library.plan(db, root, channels, now, scanned_sources)
         statuses = {}
         pools = {}
         for channel in channels:
@@ -29,7 +30,7 @@ def generate(root, channels, fetch=False, *, offline=False):
                 protected = {r["video"] for r in timeline.previous(root, n)
                              if datetime.fromisoformat(r["finish"]).timestamp() > now}
                 pools[n] = library.prepare_pool(db, root, channel, protected, now,
-                                                scanned_sources, offline=offline)
+                                                scanned_sources, offline=offline, picks=work.get(n))
             except (ValueError, KeyError, TypeError, OSError):
                 statuses[n] = availability.describe(channel, error="Cannot read schedule or media.")
         plans = []
