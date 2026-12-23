@@ -8,3 +8,8 @@ Use the five default labels in `docs/agents/triage-labels.md`.
 
 ### Domain docs
 Use one project glossary and one set of architecture decisions. See `docs/agents/domain.md`.
+
+### Development
+For local checks or isolated playback tests, see `docs/agents/testing.md`.
+For parallel worktrees, merges or branch cleanup, see `docs/agents/integration.md`.
+For code review, use `CODING_STANDARDS.md`.

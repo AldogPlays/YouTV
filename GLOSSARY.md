@@ -12,6 +12,9 @@ _Avoid_: Channel
 A user-defined TV service with one shared household schedule. Its programming can draw from **Creators** and individual playlists, subject to content filters.
 _Avoid_: YouTube channel, feed
 
+**Source**:
+A **Creator**'s uploads or a YouTube playlist selected to supply **Episodes** to a **Channel**. Several channels can draw from the same source.
+
 **Airtime**:
 The amount of time a **Channel** devotes to programming from a **Creator**.
 _Avoid_: Video count
@@ -88,3 +91,9 @@ The set of locally available **Episodes** assigned to a **Channel**. Several cha
 
 **Cache budget**:
 The maximum combined size of the downloaded videos in a **Channel**'s **Media pool**. A shared **Episode** counts toward each participating channel's budget.
+
+**Global storage limit**:
+The maximum space available for retained video files across all **Channels**. A shared **Episode** counts once toward this limit.
+
+**Unique programming hours**:
+The total running time of distinct **Episodes** eligible to air from a **Channel**'s **Media pool**. Repeat **Airings** add no time.
