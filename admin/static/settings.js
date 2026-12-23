@@ -1,3 +1,4 @@
+import {backups} from './backups.js';
 import {discord} from "./notifications.js";
 import {programming} from './programming.js';
 import {storage} from './storage.js';
@@ -5,7 +6,7 @@ import {downloadSettings} from './download-settings.js';
 import {youtube} from './youtube.js';
 
 export function settings(view) {
-    for (const [title, render] of [['YouTube', youtube], ['Programming defaults', programming], ['Downloads', downloadSettings], ['Storage', storage], ['Discord alerts', discord]]) {
+    for (const [title, render] of [['YouTube', youtube], ['Programming defaults', programming], ['Downloads', downloadSettings], ['Storage', storage], ['Discord alerts', discord], ['Backup and restore', backups]]) {
         const section = document.createElement('section');
         section.className = 'wizard';
         const heading = document.createElement('h2');

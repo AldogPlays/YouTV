@@ -91,7 +91,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 1024 * 1024:
+            restore = self.path == "/api/restore" and self.server.access.authenticated(self.token())
+            if not 0 < length <= (16 if restore else 1) * 1024 * 1024:
                 return self.respond(413, {"error": "Invalid request size."})
             raw = self.rfile.read(length)
             if self.headers.get("Origin") != "https://" + self.headers.get("Host", ""):

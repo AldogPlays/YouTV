@@ -61,22 +61,26 @@ def policy(root, changes=None):
         if not isinstance(changes, dict) or changes.keys() - POLICY.keys():
             raise ValueError("Unknown download setting.")
         values.update(changes)
-        validate({k: values[k] for k in PRESETS["Conservative"]})
-        if type(values["quality"]) is not int or values["quality"] not in (480, 720, 1080, 1440, 2160):
-            raise ValueError("Choose a supported download resolution.")
-        if type(values["scan_hours"]) is not int or not 1 <= values["scan_hours"] <= 168:
-            raise ValueError("Set the Source interval between 1 and 168 hours.")
-        if type(values["target_hours"]) is not int or not 1 <= values["target_hours"] <= 8760:
-            raise ValueError("Set the Unique programming hours target between 1 and 8760.")
-        if type(values["auto_retry"]) is not bool:
-            raise ValueError("Choose whether to retry failed downloads.")
-        start, end = values["window_start"], values["window_end"]
-        if (start, end) != ("", "") and (start == end or not all(
-                isinstance(t, str) and re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", t)
-                for t in (start, end))):
-            raise ValueError("Choose different start and end times, or clear both for all day.")
+        validate_policy(values)
         configuration.settings(root, "preferences", changes)
     return {k: values[k] for k in POLICY}
+
+
+def validate_policy(values):
+    validate({k: values[k] for k in PRESETS["Conservative"]})
+    if type(values["quality"]) is not int or values["quality"] not in (480, 720, 1080, 1440, 2160):
+        raise ValueError("Choose a supported download resolution.")
+    if type(values["scan_hours"]) is not int or not 1 <= values["scan_hours"] <= 168:
+        raise ValueError("Set the Source interval between 1 and 168 hours.")
+    if type(values["target_hours"]) is not int or not 1 <= values["target_hours"] <= 8760:
+        raise ValueError("Set the Unique programming hours target between 1 and 8760.")
+    if type(values["auto_retry"]) is not bool:
+        raise ValueError("Choose whether to retry failed downloads.")
+    start, end = values["window_start"], values["window_end"]
+    if (start, end) != ("", "") and (start == end or not all(
+            isinstance(t, str) and re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", t)
+            for t in (start, end))):
+        raise ValueError("Choose different start and end times, or clear both for all day.")
 
 
 def window_delay(values, now):

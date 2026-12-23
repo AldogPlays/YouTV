@@ -8,6 +8,7 @@ import tomllib
 
 import library
 import artwork
+import recovery
 import eligibility
 
 
@@ -20,6 +21,8 @@ def _writer(root):
     with closing(library.connect(root)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS configuration (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS backups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER, document TEXT NOT NULL)""")
         yield db
 
 
@@ -103,6 +106,7 @@ def _store(db, channels):
     for channel in channels:
         if channel["number"] in reserved:
             raise ValueError("Channel number reserved for cleanup or retained data. Choose another number.")
+    recovery.identities(db, channels)
     db.execute("INSERT OR REPLACE INTO configuration VALUES('channels', ?)",
                (json.dumps(channels, allow_nan=False),))
 
@@ -118,8 +122,10 @@ def edit(root, *, with_db=False):
     """Validate and commit one read-modify-write operation on the lineup."""
     with _writer(root) as db:
         channels = _load(db, root, Path("channels.toml"))
+        before = recovery.snapshot(db, recovery.read(db, "channels"))
         yield (channels, db) if with_db else channels
         _store(db, channels)
+        recovery.archive(db, before, channels)
 
 
 def _load(db, root, legacy):
@@ -139,16 +145,31 @@ def _load(db, root, legacy):
 
 def save(root, channels):
     with _writer(root) as db:
+        before = recovery.snapshot(db, recovery.read(db, "channels") or [])
         _store(db, channels)
+        recovery.archive(db, before, channels)
 
 
 def settings(root, key, changes=None):
     """Read a settings group, optionally merging changes in the same transaction."""
     with _writer(root) as db:
-        row = db.execute("SELECT value FROM configuration WHERE key=?", (key,)).fetchone()
-        values = json.loads(row[0]) if row else {}
+        values = recovery.read(db, key)
         if changes is not None:
+            channels = recovery.read(db, "channels") or []
+            before = recovery.snapshot(db, channels)
             values.update(changes)
-            db.execute("INSERT OR REPLACE INTO configuration VALUES(?, ?)",
-                       (key, json.dumps(values, allow_nan=False)))
+            recovery.write(db, key, values)
+            recovery.archive(db, before, channels)
         return values
+
+
+def backups(root):
+    with _writer(root) as db:
+        return recovery.list_backups(db)
+
+
+def export(root, key=None):
+    with _writer(root) as db:
+        if key is not None:
+            return recovery.previous(db, key)
+        return recovery.snapshot(db, _load(db, root, Path("channels.toml")))

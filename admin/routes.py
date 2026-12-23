@@ -8,10 +8,16 @@ import availability
 import configuration
 import youtube_session
 from . import channels, discovery, guide, health, onboarding, sources
-from . import notifications
+from . import backups, notifications
 
 
 def dispatch(root, method, path, query, body):
+    if path == "/api/restore" and method == "POST":
+        return backups.restore(root, body)
+    if path == "/api/backup" and method == "GET":
+        return configuration.export(root, query.get("id", [None])[0])
+    if path == "/api/backups" and method == "GET":
+        return configuration.backups(root)
     if path == "/api/guide" and method == "GET":
         return guide.listing(root)
     if path == "/api/notifications":
