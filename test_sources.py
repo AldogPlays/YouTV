@@ -88,3 +88,23 @@ class Sources(AdminServer):
         self.assertEqual(json.loads(guide.read_text()), original[2:])
         self.assertEqual(len(json.loads((fixture.feed / "102/schedule.json").read_text())), 24)
         self.assertEqual(next((fixture.root / "media").glob("*.mp4")).read_bytes(), b"episode")
+
+    def test_filter_assignment_and_validation(self):
+        token = self.preview()["token"]
+        self.source("add", token=token)
+        self.source("add", number=102, token=token)
+        filters = dict(videos=False, shorts=True, streams=True, min_seconds=1, max_seconds=120,
+                       include=["Travel"], exclude=["Trailer"], from_date="2026-01-01", to_date="2026-12-31")
+        self.source("filters", url=self.creator, filters=filters)
+        self.source("age", allow_restricted=False)
+        for fields in (dict(min_seconds=121), dict(max_seconds=-1), dict(from_date="2027-01-01"),
+                       dict(from_date="2026-02-29"), dict(videos=1), dict(include="Bad")):
+            self.source("filters", url=self.creator, filters=filters | fields, status=400)
+        first, other = self.call("/api/channels")
+        self.assertEqual(first["filters"], {self.creator: filters})
+        self.assertFalse(first["allow_restricted"])
+        self.assertNotIn("filters", other)
+        self.assertNotIn("allow_restricted", other)
+        self.source("remove", url=self.creator)
+        self.source("add", token=token)
+        self.assertFalse(self.call("/api/channels")[0].get("filters"))

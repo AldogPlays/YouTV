@@ -1,8 +1,11 @@
 import {api} from './api.js';
+import {filters} from "./filters.js";
 
 export function sources(section, channel, reload) {
     section.className = 'sources';
-    section.innerHTML = `<h3>Sources</h3><div></div>
+    section.innerHTML = `<h3>Sources</h3>
+        <label><input name="allow_restricted" type="checkbox"> Allow age-restricted Episodes on this Channel</label>
+        <div></div>
         <form><label>Creator or playlist URL
             <input name="url" type="url" required placeholder="https://www.youtube.com/@creator"></label>
             <button>Preview</button></form>
@@ -12,6 +15,9 @@ export function sources(section, channel, reload) {
     const result = section.querySelector('[role=status]');
     const error = section.querySelector('[role=alert]');
     const input = form.elements.url;
+    const age = section.querySelector("[name=allow_restricted]");
+    age.checked = channel.allow_restricted ?? true;
+    age.onchange = () => submit({action: "age", allow_restricted: age.checked});
 
     async function submit(fields) {
         error.textContent = '';
@@ -24,6 +30,7 @@ export function sources(section, channel, reload) {
             else await reload();
         } catch (e) {
             error.textContent = e.message;
+            if (fields.action === "age") age.checked = channel.allow_restricted ?? true;
         } finally {
             controls.forEach(control => control.disabled = false);
         }
@@ -60,7 +67,7 @@ export function sources(section, channel, reload) {
         remove.setAttribute('aria-label', 'Remove ' + url);
         remove.onclick = () => submit({action: 'remove', url});
         row.append(label, remove);
-        list.append(row);
+        list.append(row, filters(channel, url, submit));
     }
     input.oninput = () => result.replaceChildren();
     form.onsubmit = event => {

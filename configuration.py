@@ -7,6 +7,7 @@ from pathlib import Path
 import tomllib
 
 import library
+import eligibility
 
 
 # The original checkout ships a real two-Channel lineup mounted by Compose.
@@ -48,7 +49,8 @@ def validate(channels):
     numbers = set()
     for index, channel in enumerate(channels, 1):
         if not isinstance(channel, dict) or channel.keys() - {
-            "number", "name", "enabled", "sources", "cache_gib", "height", "freshness"
+            "number", "name", "enabled", "sources", "cache_gib", "height", "freshness",
+            "filters", "allow_restricted"
         }:
             raise ValueError(f"Invalid settings at Channel entry {index}")
         if type(channel.get("enabled", True)) is not bool:
@@ -69,6 +71,7 @@ def validate(channels):
             raise ValueError(f"Channel {number} needs YouTube Creator or playlist URLs")
         if len(sources) != len(set(sources)):
             raise ValueError(f"Duplicate Source for Channel {number}")
+        eligibility.validate(channel)
         height = channel.get("height", 1080)
         if type(height) is not int or height not in (720, 1080):
             raise ValueError(f"Invalid height for Channel {number}")
