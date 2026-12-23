@@ -1,0 +1,15 @@
+# HTTPS administration
+
+Before first boot, create a private directory for credentials and TLS keys. Use a separate directory outside the media dataset, writable only by the scheduler user. Set `YOUTV_PRIVATE` in .env to its absolute path. The default is ./private. On TrueNAS use a separate dataset with an equivalent ACL. Keep this directory when migrating or restoring the installation. Losing it reopens first-run setup.
+
+Compose publishes administration on https://127.0.0.1:8410 by default. Set `YOUTV_ADMIN_ADDRESS` to the server's LAN IPv4 address for remote access. Restrict `YOUTV_ADMIN_PORT` (default 8410) to trusted administrator devices before starting the stack. Anyone with access before setup can claim the account. Keep the separate Jellyfin port restricted to the player.
+
+For a trusted certificate, put a PEM certificate chain in cert.pem and its unencrypted private key in key.pem inside the private directory. Otherwise YouTV generates a self-signed pair on first startup. Before accepting a browser warning, compare the SHA-256 fingerprint with the output of this command on the server, replacing ./private if needed.
+
+```sh
+openssl x509 -in ./private/cert.pem -noout -fingerprint -sha256
+```
+
+Replace the pair before expiry (one year for generated certificates) and restart the scheduler. Verify the new fingerprint after replacement.
+
+Open `https://HOST:8410/` and create the single administrator with a unique password of at least 12 characters. Use the same address to sign in later. Sessions expire after 12 hours or a scheduler restart. Sign out on shared devices.

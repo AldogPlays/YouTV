@@ -1,0 +1,88 @@
+"""Exercise an isolated HTTPS deployment through browser-visible requests."""
+from contextlib import closing
+import http.client
+import json
+import os
+from pathlib import Path
+import ssl
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import admin
+
+
+class WebAdministration(unittest.TestCase):
+    password = {"password": "long and unique password"}
+
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.start()
+
+    def start(self):
+        with patch.dict(os.environ, YOUTV_ADMIN="127.0.0.1:0",
+                        YOUTV_PRIVATE=str(self.root / "private")):
+            self.server = admin.start(self.root / "data")
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.host = f"127.0.0.1:{self.server.server_port}"
+
+    def request(self, path, body=None, cookie="", origin=None):
+        client = http.client.HTTPSConnection(self.host, timeout=5,
+                                             context=ssl._create_unverified_context())
+        headers = {"Cookie": cookie, "Origin": origin or f"https://{self.host}",
+                   "Content-Type": "application/json"}
+        with closing(client):
+            client.request("GET" if body is None else "POST", path,
+                           None if body is None else json.dumps(body), headers)
+            response = client.getresponse()
+            data = response.read().decode()
+            self.assertNotIn(self.password["password"], data)
+            return response.status, data, response.getheader("Set-Cookie", "")
+
+    def test_first_boot_without_lineup(self):
+        status, html, _ = self.request("/")
+        self.assertEqual(status, 200)
+        self.assertIn("YouTV", html)
+        self.assertEqual(json.loads(self.request("/api/session")[1]),
+                         {"setup": True, "authenticated": False})
+        self.assertEqual(self.request("/api/channels")[0], 401)
+
+    def test_setup_is_once_only_and_same_origin(self):
+        self.assertEqual(self.request("/api/setup", self.password, origin="https://other")[0], 403)
+        self.assertEqual(self.request("/api/setup", {"password": "short"})[0], 400)
+        status, _, cookie = self.request("/api/setup", self.password)
+        self.assertEqual(status, 200)
+        for flag in ("Secure", "HttpOnly", "SameSite=Strict"):
+            self.assertIn(flag, cookie)
+        self.assertTrue(json.loads(self.request("/api/session", cookie=cookie.split(";")[0])[1])
+                        ["authenticated"])
+        self.assertEqual(self.request("/api/setup", self.password)[0], 409)
+
+    def test_login_and_logout_across_restart(self):
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        self.server.shutdown()
+        self.server.server_close()
+        self.start()
+        self.assertEqual(json.loads(self.request("/api/session", cookie=cookie)[1]),
+                         {"setup": False, "authenticated": False})
+        self.assertEqual(self.request("/api/setup", self.password)[0], 409)
+        self.assertEqual(self.request("/api/login", {"password": "wrong password"})[0], 401)
+        status, _, cookie = self.request("/api/login", self.password)
+        self.assertEqual(status, 200)
+        cookie = cookie.split(";")[0]
+        self.assertEqual(self.request("/api/logout", {}, cookie, "https://other")[0], 403)
+        self.assertEqual(self.request("/api/logout", {}, cookie)[0], 200)
+        self.assertEqual(self.request("/api/logout", {}, cookie)[0], 401)
+
+    def test_admin_navigation_is_separate_from_jellyfin(self):
+        self.assertIn("Create administrator", self.request("/")[1])
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        html = self.request("/", cookie=cookie)[1]
+        for title in ("Dashboard", "Channels", "TV Guide", "Library", "Downloads", "Settings"):
+            self.assertIn(title, html)
+        self.assertIn("Sign in", self.request("/")[1])
+        for path in ("/channels.m3u", "/xmltv.xml", "/private/key.pem", "/../administrator"):
+            self.assertEqual(self.request(path, cookie=cookie)[0], 404)

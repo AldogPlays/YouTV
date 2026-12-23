@@ -8,8 +8,12 @@ services:
     environment:
       YOUTV_READY: /tmp/ready
       YOUTV_HLS: /tmp
+      YOUTV_ADMIN: "0.0.0.0:8410"
+    ports:
+      - "${YOUTV_ADMIN_ADDRESS:-127.0.0.1}:${YOUTV_ADMIN_PORT:-8410}:8410"
     volumes:
       - ./channels.toml:/app/channels.toml:ro
+      - ${YOUTV_PRIVATE:-./private}:/app/private
       - ${YOUTV_DATA:-./data}:/app/data
     healthcheck:
       test: ["CMD", "test", "-f", "/tmp/ready"]

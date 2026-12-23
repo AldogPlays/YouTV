@@ -18,10 +18,10 @@ The launcher selects the local Docker client and user socket. The daemon starts 
 
 ## Docker Compose or TrueNAS
 
-1. Copy the checkout including Dockerfile, compose.yaml, channels.toml and youtv.py. Copy .env.example to .env and set YOUTV_ADDRESS to the server's LAN IPv4 address. The default binds only to localhost.
-2. Set YOUTV_DATA to a dedicated local dataset path. Create it first. Set YOUTV_USER to the numeric UID:GID that owns it. The default is 1000:1000. Only use 0:0 with rootless Docker where that maps to the unprivileged daemon owner.
+1. Copy the checkout including the admin directory and Python modules. Copy .env.example to .env and set YOUTV_ADDRESS to the server's LAN IPv4 address. The default binds only to localhost.
+2. Create separate YOUTV_DATA and YOUTV_PRIVATE directories owned by the scheduler user. See [HTTPS administration](docs/administration.md) before first boot. Set YOUTV_USER to the numeric UID:GID that owns it. The default is 1000:1000. Only use 0:0 with rootless Docker where that maps to the unprivileged daemon owner.
 3. To migrate, stop the source stack with `./compose-local stop`. Copy the **contents** of the active YOUTV_DATA directory including SQLite files, schedules, media, download archives and sidecars to the new dataset. Preserve the channel numbers. Do not copy the laptop's .env or .runtime. Preserve relative symlinks, including current. Keep just one writer.
-4. Run `docker compose up -d --build --wait` from the project directory. Check `docker compose ps` and `docker compose logs --tail 30`. On a host without a build service, build the scheduler image separately and set its image reference in Compose.
+4. Run `docker compose up -d --build` from the project directory. Open [HTTPS administration](docs/administration.md) while Compose waits for the first playable lineup. Check `docker compose ps` and `docker compose logs --tail 30`. On a host without a build service, build the scheduler image separately and set its image reference in Compose.
 5. After testing both feeds from the Jellyfin network, update the host in Jellyfin if the address changed. Leave the old dataset intact until playback is verified.
 
 ## Jellyfin
@@ -65,4 +65,4 @@ For a manual refresh, stop the scheduler, run `docker compose run --rm --no-deps
 
 The portable base Compose file uses software transcoding for incompatible streams. On this laptop .env selects compose.yaml and compose.vaapi.yaml with COMPOSE_FILE. The optional overlay maps /dev/dri/renderD128 for VA-API. Use it only on hosts with a suitable render device. The broadcaster copies compatible H.264 and AAC streams where possible. The scheduler does not need GPU access.
 
-Run `python3 -m unittest -v` with Python 3.11+ for offline tests.
+Run `python3 -m unittest -v` with Python 3.11+ and OpenSSL for offline tests.
