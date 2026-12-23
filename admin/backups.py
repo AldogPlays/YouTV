@@ -50,7 +50,7 @@ def restore(root, backup):
         extra = [c for c in channels if str(c["number"]) not in incoming]
         channels[:] = backup["channels"] + extra
         recovery.write(db, "channel_ids", current | incoming)
-        recovery.write(db, "preferences", recovery.read(db, "preferences") | backup["preferences"])
+        recovery.write(db, "preferences", recovery.read(db, "preferences") | backup["preferences"] | {"storage_pending": False})
         recovery.write(db, "exclusions", {"videos": backup["excluded"]})
     downloads.wake.set()
     return {"disconnected": disconnected}

@@ -17,6 +17,14 @@ class Channels(AdminServer):
         self.assertEqual(code, status, data)
         return json.loads(data)
 
+    def test_creation_rejects_an_orphaned_legacy_history(self):
+        history = self.root / "data/999/history.sqlite3"
+        history.parent.mkdir(parents=True)
+        history.touch()
+        previous = self.channels()
+        self.channels(dict(action="create", number=999, name="Other"), 400)
+        self.assertEqual(self.channels(), previous)
+
     def test_create_rename_and_restart(self):
         self.assertEqual(self.channels(), [])
         self.channels(dict(action="create", number=101, name="One"))

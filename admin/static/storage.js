@@ -1,16 +1,8 @@
+import {size} from "./size.js";
 import {shareTransfers} from './download-settings.js';
 import {api} from './api.js';
 import {storageForm} from './setup.js';
 
-function size(bytes) {
-    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-    let index = 0;
-    while (bytes >= 1024 && index < units.length - 1) {
-        bytes /= 1024;
-        index++;
-    }
-    return Number(bytes.toFixed(2)) + ' ' + units[index];
-}
 
 function usage(panel, state) {
     panel.innerHTML = `<strong></strong><p></p><div role="status"></div><ul></ul>`;
@@ -26,7 +18,7 @@ function usage(panel, state) {
     }
 }
 
-export async function storage(panel) {
+export async function storage(panel, settings) {
     const path = '/api/storage';
     panel.innerHTML = '<div></div><section></section><p role="status"></p><div role="alert"></div>';
     const summary = panel.querySelector('div');
@@ -41,7 +33,6 @@ export async function storage(panel) {
         return;
     }
     if (!panel.isConnected) return;
-    const settings = panel.parentElement.parentElement;
     function render() {
         usage(summary, state);
         storageForm(editor, state, save, false);

@@ -47,8 +47,12 @@ def dispatch(root, method, path, query, body):
 
     if path == "/api/youtube":
         return youtube_session.status() if method == "GET" else youtube_session.change(body)
-    if method == "GET" and path == "/api/application":
+    if path == "/api/application":
         import application
+        if method == "POST":
+            if body != {"acknowledge": True}:
+                raise ValueError("Confirm the guide refresh.")
+            (root / ".refresh-guide").unlink(missing_ok=True)
         return application.status(root)
 
     if path == "/api/onboarding" and method == "GET":

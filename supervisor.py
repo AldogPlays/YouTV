@@ -105,8 +105,14 @@ class Supervisor:
         self.active = None
         self.pending = None
         self.sessions = {}
+        self.armed = False
 
     def prepare(self, slot):
+        self.check()
+        self.armed = False
+        self.slot = slot
+        marker = slot / "generation"
+        self.generation = marker.read_text() if marker.exists() else None
         if self.pending:
             self.pending.close()
             self.pending = None
@@ -122,11 +128,18 @@ class Supervisor:
             candidate.close()
             raise
         self.pending = candidate
-        self.slot = slot
+
+    def arm(self, generation):
+        if generation != self.generation or (self.slot / "generation").read_text() != generation:
+            raise ValueError("Stale generation")
+        if self.pending and self.pending.process and self.pending.process.poll() is not None:
+            raise RuntimeError("Staged broadcaster exited")
+        self.armed = True
 
     def check(self):
         current = self.root / "current"
-        if self.pending and current.resolve() == self.slot:
+        if (self.pending and self.armed and current.resolve() == self.slot
+                and (not self.generation or (current / "generation").read_text() == self.generation)):
             worker = self.pending
             if worker.channels:
                 (worker.folder / ".next").symlink_to(current / "xmltv")
@@ -162,7 +175,9 @@ class Control(BaseHTTPRequestHandler):
         try:
             if self.path in ("/prepare/feed-a", "/prepare/feed-b"):
                 service.prepare(service.root / self.path.split("/")[-1])
-            elif self.path != "/commit":
+            elif re.fullmatch(r"/commit/[0-9a-f]{32}", self.path):
+                service.arm(self.path.split("/")[-1])
+            elif self.path != "/activate":
                 return self.send_error(404)
             service.check()
         except Exception as exc:
@@ -238,6 +253,7 @@ if __name__ == "__main__":
     current = service.root / "current"
     if current.exists():
         service.prepare(current.resolve())
+        service.armed = True
         service.check()
     while True:
         control.handle_request()

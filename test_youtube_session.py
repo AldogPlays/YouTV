@@ -37,6 +37,16 @@ class YouTubeSession(test_admin.AdminServer):
         self.assertNotIn("secret-", data)
         return json.loads(data)
 
+    def test_upload_with_python_311_temporary_files(self):
+        import tempfile
+        temporary = tempfile.NamedTemporaryFile
+
+        def legacy(*, mode, dir, delete=True):
+            return temporary(mode=mode, dir=dir, delete=delete)
+
+        with patch("tempfile.NamedTemporaryFile", legacy):
+            self.assertEqual(self.session({"action": "upload", "cookies": self.cookies})["state"], "connected")
+
     def test_admin_can_connect_and_check_status(self):
         upload = {"action": "upload", "cookies": self.cookies}
         self.assertEqual(self.request(self.endpoint, upload)[0], 401)

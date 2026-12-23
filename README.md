@@ -47,7 +47,9 @@ In Channels → Sources, search YouTube for Creators or playlists without a key 
 
 SQLite in the data directory owns the lineup. The first startup imports a custom [channels.toml](channels.toml) once. On a fresh dataset, a missing file or the unmodified bundled example starts an empty lineup. Existing installations with Catalogue entries, Source scans, numbered directories or a published lineup also import the bundled file. Keep the original Channel numbers to preserve Media pools, guide IDs and Airings.
 
-A rejected migration leaves the existing data intact. Correct the reported conflict in the original file and the scheduler will retry. Once configuration is saved, changes to that file have no effect. Use unique positive Channel numbers, names and public YouTube Creator or playlist URLs.
+A rejected migration leaves the existing data intact. Correct the reported conflict in the original file and the scheduler will retry. Once configuration is saved, changes to that file have no effect. Use unique whole Channel numbers from 1 to 9,007,199,254,740,991, names and public YouTube Creator or playlist URLs.
+
+When upgrading with downloaded media, review and save storage in Setup or Settings before automatic cleanup begins. The scheduler checks capacity before admitting new files while review is pending.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
@@ -63,7 +65,7 @@ Under Settings → Downloads, choose the Source interval, retry policy and downl
 
 Each video ID has a single entry in catalogue.sqlite3 and at most one retained file in media/. A shared file counts in full toward each channel using it. Near capacity, older files stop getting new airings. Current and published programmes stay protected until their slots expire. Media leaves disk only when the last channel releases it. Reducing a budget below protected usage takes time to drain. The catalogue outlives the files.
 
-Each numbered directory has its own history.sqlite3 recording scheduled starts regardless of viewing. The scheduler extends the next 24 hours hourly, avoiding recent repeats and varying creators when possible. It prepares the playout and XMLTV guide in an inactive directory before switching the current symlink. Keep both feed directories. YouTube hosts the guide artwork, so Jellyfin needs network access to fetch uncached thumbnails.
+Each numbered directory has its own history.sqlite3 recording scheduled starts regardless of viewing. A new Channel can start with one published Airing while the next Episode downloads. The guide expands to 24 hours when the second Episode arrives, the batch ends or the first Airing reaches its midpoint, whichever comes first. The scheduler extends the next 24 hours hourly, avoiding recent repeats and varying creators when possible. It prepares the playout and XMLTV guide in an inactive directory before switching the current symlink. Keep both feed directories. YouTube hosts the guide artwork, so Jellyfin needs network access to fetch uncached thumbnails.
 
 ## Operations
 
@@ -79,7 +81,7 @@ docker compose logs --tail 40 scheduler
 docker compose up -d --build --force-recreate --wait
 ```
 
-For a manual refresh, stop the scheduler, run `docker compose run --rm --no-deps scheduler python youtv.py --fetch`, then start the scheduler again. Only one scheduler may write the dataset. The watcher checks for saved changes every two seconds between scheduler passes. Check the administration banner for saved, pending, applied or failed changes. Failures retry automatically. Refresh Jellyfin guide data after a lineup change.
+For a manual refresh, stop the scheduler, run `docker compose run --rm --no-deps scheduler python youtv.py --fetch`, then start the scheduler again. Only one scheduler may write the dataset. The watcher checks for saved changes every two seconds between scheduler passes. Check the administration banner for saved, pending, applied or failed changes. Failures retry automatically. Refresh Jellyfin guide data after a lineup change and select **Guide refreshed** to dismiss the reminder.
 
 ErsatzTV Next v0.2.11 reads Channel definitions at startup. YouTV checks replacement feeds before switching, then routes new tunes to the new process. Existing HLS sessions keep their original target until retuned. Compatible streams can retain their source resolution. Retired processes exit after 90 seconds without requests. Keep the broadcaster control port 8411 private to the Compose network. The broadcaster needs only read access to the media dataset. See [the isolated broadcaster check](docs/broadcaster-test.md) for a real playback test.
 

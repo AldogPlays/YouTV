@@ -66,6 +66,8 @@ def report(db, root, channels):
             or any(c["used_bytes"] > c["budget_bytes"] for c in usage)):
         cleanup = ("Cleanup pending. Retiring older files after published Airings finish. "
                    "Shared files and the last playable Episode stay until safe to release.")
+    if cleanup and values.get("storage_pending"):
+        cleanup = "Review and save storage settings before automatic cleanup can begin."
     return dict(paused=paused, cleanup=cleanup, physical_bytes=physical, saved_bytes=saved, free_bytes=free,
                 limit_bytes=limit, reserve_bytes=reserve, channels=usage,
                 reclaim_bytes=max(0, shortage))
@@ -116,8 +118,15 @@ def headroom(number, needed, channel_room, global_room, free):
     return min(channel_room, global_room, free // 4), ""
 
 
+def withdrawn(db, number, now):
+    return {row[0] for row in db.execute(
+        "SELECT video FROM withdrawn WHERE channel=? AND finish>?", (number, now))}
+
+
 def cleanup(db, root, channels, now):
     """Retire oldest files first. Keep every outstanding publication intact."""
+    if preferences.load(root).get("storage_pending"):
+        return {}
     usage = report(db, root, channels)
     shortage = usage["reclaim_bytes"]
     excess = {c["number"]: c["used_bytes"] - c["budget_bytes"] for c in usage["channels"]}
@@ -130,6 +139,7 @@ def cleanup(db, root, channels, now):
         try:
             protected[n] = {r["video"] for r in timeline.previous(root, n)
                             if datetime.fromisoformat(r["finish"]).timestamp() > now}
+            protected[n].update(withdrawn(db, n, now))
             remaining[n] = set(library.playable(db, root, channel))
         except (OSError, ValueError, TypeError, KeyError):
             # Unknown publication state must never authorize a release.

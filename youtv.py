@@ -23,20 +23,37 @@ import youtube_session
 
 
 def generate(root, channels, fetch=False, *, offline=False):
-    channels = preferences.effective(root, channels)
-    with application.applying(root, channels):
-        return _generate(root, channels, fetch, offline=offline)
+    while True:
+        state = configuration.snapshot(root)
+        if channels is None:
+            channels = configuration.load(root)
+        channels = preferences.effective(root, channels)
+        try:
+            with application.applying(root, channels) as applied:
+                return _generate(root, channels, fetch, offline=offline, state=state, applied=applied)
+        except Replan:
+            channels = None
+            fetch = False
 
 
-def _generate(root, channels, fetch, *, offline):
+class Replan(Exception):
+    """A saved edit superseded the current admission and publication plan."""
+
+
+def _generate(root, channels, fetch, *, offline, state, applied):
     channels = [channel for channel in channels if channel.get("enabled", True)]
     with closing(library.connect(root)) as db:
+        def check_state():
+            if configuration.scheduling_state(db) != state:
+                raise Replan
+
         now = int(time.time())
         if not offline:
             youtube_session.maintain(now)
         failures = set()
         scanned_sources = set() if offline else library.index(db, channels, now, fetch, failures=failures,
             scan_hours=preferences.policy(root)["scan_hours"])
+        check_state()
         retiring = storage.cleanup(db, root, channels, now)
         statuses = {}
         pools = {}
@@ -50,6 +67,8 @@ def _generate(root, channels, fetch, *, offline):
                 protected[n] = published
             except (ValueError, KeyError, TypeError, OSError):
                 statuses[n] = availability.describe(channel, error="Cannot read schedule or media.")
+
+        provisional = {}
 
         def publish():
             plans = []
@@ -68,6 +87,8 @@ def _generate(root, channels, fetch, *, offline):
                     continue
                 try:
                     rows = timeline.advance(root, channel, videos, clock)
+                    if n in provisional:
+                        rows = rows[:1]
                 except (ValueError, KeyError, TypeError, OSError, sqlite3.Error):
                     statuses[n] = availability.describe(channel, error="Cannot advance schedule or history.")
                     continue
@@ -75,8 +96,10 @@ def _generate(root, channels, fetch, *, offline):
                 print(f'{channel["name"]}: {len(videos)} videos ready', flush=True)
             if offline and not plans and any((root / "current" / str(c["number"])).exists() for c in channels):
                 raise RuntimeError("No playable media. Retaining previous guide.")
+            check_state()
             withdrawn = deletion.withdraw(db, root, {c["number"] for c in channels}, clock)
             broadcast.publish_lineup(root, plans, statuses=statuses)
+            applied()
             deletion.cleanup(db, root, withdrawn)
             for channel, _, rows in plans:
                 timeline.remember(root / str(channel["number"]), rows[:1], clock)
@@ -99,16 +122,27 @@ def _generate(root, channels, fetch, *, offline):
                     if n in changed:
                         pools[n] = library.playable(db, root, channel, protected[n])
                 first = {n for n in waiting if pools[n]}
-                if first or time.time() >= due:
+                # Start playback immediately without committing a whole day
+                # to one Episode while a second transfer is underway.
+                instant = time.time()
+                for n in first:
+                    if len(pools[n]) == 1 and len(work[n]) > 1:
+                        provisional[n] = instant + next(iter(pools[n].values()))["duration"] / 2000
+                extend = {n for n, deadline in provisional.items()
+                          if len(pools[n]) > 1 or instant >= deadline}
+                for n in extend:
+                    del provisional[n]
+                if first or extend or instant >= due:
                     waiting.difference_update(first)
                     publish()
                     due = time.time() + 3600
 
-            library.refresh_all(db, root, ready, protected, now, work, progress, pools)
+            library.refresh_all(db, root, ready, protected, now, work, progress, pools, check_state)
             for channel in ready:
                 n = channel["number"]
                 if work[n]:
                     pools[n] = library.playable(db, root, channel, protected[n])
+        provisional.clear()
         publish()
         return statuses
 
@@ -143,10 +177,10 @@ def run(root, args):
             if restart:
                 restart = False
                 try:
-                    generate(root, channels, offline=True)
+                    generate(root, None, offline=True)
                 except (RuntimeError, OSError) as exc:
                     print(f"Offline restart unavailable: {exc}", flush=True)
-            generate(root, channels, args.fetch)
+            generate(root, None, args.fetch)
             args.fetch = False
             delay = min(delay, preferences.window_delay(preferences.policy(root), int(time.time())) or delay)
         except (RuntimeError, OSError, ValueError, sqlite3.Error, ET.ParseError) as exc:

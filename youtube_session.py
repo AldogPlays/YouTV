@@ -23,8 +23,16 @@ def _path():
 
 def _read():
     try:
-        return json.loads(_path().read_text())
-    except (OSError, ValueError):
+        record = json.loads(_path().read_text())
+        if (not isinstance(record, dict)
+                or record.get("state") not in ("connected", "expired", "unavailable")
+                or type(record.get("checked")) is not int
+                or type(record.get("retry", 0)) is not int
+                or not isinstance(record.get("recovery", ""), str)):
+            raise ValueError
+        record["cookies"] = _parse(record.get("cookies"))
+        return record
+    except (OSError, ValueError, RecursionError):
         return {"state": "disconnected", "checked": None}
 
 
@@ -133,10 +141,13 @@ def _retry(record, now):
 
 
 def _write(record):
-    with tempfile.NamedTemporaryFile(mode="w", dir=_path().parent, delete_on_close=False) as file:
-        json.dump(record, file)
-        file.close()
+    file = tempfile.NamedTemporaryFile(mode="w", dir=_path().parent, delete=False)
+    try:
+        with file:
+            json.dump(record, file)
         os.replace(file.name, _path())
+    finally:
+        Path(file.name).unlink(missing_ok=True)
 
 
 def maintain(now):

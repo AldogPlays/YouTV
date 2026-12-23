@@ -1,13 +1,10 @@
+import {size} from "./size.js";
 import {notifications} from "./notifications.js";
 import {api} from './api.js';
 
 const date = epoch => new Date(epoch * 1000).toLocaleString();
 const label = state => state[0].toUpperCase() + state.slice(1);
 
-function size(bytes) {
-    const unit = bytes ? Math.min(4, Math.floor(Math.log2(bytes) / 10)) : 0;
-    return Number((bytes / 1024 ** unit).toFixed(2)) + ' ' + ['B', 'KiB', 'MiB', 'GiB', 'TiB'][unit];
-}
 
 function node(tag, text, warning = false) {
     const element = document.createElement(tag);

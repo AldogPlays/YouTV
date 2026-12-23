@@ -20,7 +20,7 @@ def status(root):
         attempt = {}
     if attempt.get("revision") != saved:
         return dict(state="saved", revision=saved, refresh=False)
-    return attempt
+    return dict(attempt, refresh=(root / ".refresh-guide").exists())
 
 
 @contextmanager
@@ -34,13 +34,18 @@ def applying(root, channels):
     previous = lineup()
 
     def record(state):
-        data = dict(state=state, revision=revision(channels), refresh=state == "applied" and previous != lineup())
+        nonlocal previous
+        if state == "applied":
+            current = lineup()
+            if previous != current:
+                (root / ".refresh-guide").touch()
+            previous = current
+        data = dict(state=state, revision=revision(channels))
         broadcast.publish(root / ".application.json", json.dumps(data))
 
     record("pending")
     try:
-        yield
+        yield lambda: record("applied")
     except Exception:
         record("failed")
         raise
-    record("applied")

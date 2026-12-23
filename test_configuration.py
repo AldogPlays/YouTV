@@ -25,6 +25,11 @@ class ConfigurationTests(unittest.TestCase):
         return subprocess.run([sys.executable, Path(__file__).with_name("youtv.py"), *args],
                               cwd=self.base, capture_output=True, text=True, timeout=10)
 
+    def test_import_rejects_numbers_that_round_in_the_browser(self):
+        self.legacy.write_text('[[channels]]\nnumber=9007199254740993\nname="Huge"\nsources=[]')
+        with self.assertRaisesRegex(ValueError, "Channel number"):
+            configuration.load(self.root, self.legacy)
+
     def test_empty_installation_stays_empty_after_restart(self):
         result = self.scheduler()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -33,6 +38,25 @@ class ConfigurationTests(unittest.TestCase):
         result = self.scheduler("--status")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Catalogue: 0 unique videos", result.stdout)
+
+    def test_migration_waits_for_storage_review_before_cleanup(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from test_availability import PlaybackFixture
+        fixture = PlaybackFixture()
+        fixture.prepare(self.root)
+        source = "https://www.youtube.com/@One"
+        channels = [dict(number=101, name="One", sources=[source])]
+        fixture.generate(0, channels)
+        self.legacy.write_text(f'[[channels]]\nnumber=101\nname="One"\nsources=["{source}"]')
+        channels = configuration.load(self.root, self.legacy)
+        channels[0]["sources"] = []
+        media = list((self.root / "media").glob("*.mp4"))
+        self.assertTrue(media)
+        with patch("shutil.disk_usage", return_value=SimpleNamespace(free=0)), patch("time.time", return_value=2100000000):
+            with self.assertRaisesRegex(RuntimeError, "No playable media"):
+                youtv.generate(self.root, channels, offline=True)
+            self.assertTrue(all(path.exists() for path in media))
 
     def test_upgrade_keeps_the_guide_media_and_later_edits_across_restarts(self):
         channels = [

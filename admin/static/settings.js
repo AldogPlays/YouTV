@@ -6,7 +6,15 @@ import {downloadSettings} from './download-settings.js';
 import {youtube} from './youtube.js';
 
 export function settings(view) {
-    for (const [title, render] of [['YouTube', youtube], ['Programming defaults', programming], ['Downloads', downloadSettings], ['Storage', storage], ['Discord alerts', discord], ['Backup and restore', backups]]) {
+    const sections = [
+        ['YouTube', youtube],
+        ['Programming defaults', programming],
+        ['Downloads', panel => downloadSettings(panel, view)],
+        ['Storage', panel => storage(panel, view)],
+        ['Discord alerts', discord],
+        ['Backup and restore', backups],
+    ];
+    for (const [title, render] of sections) {
         const section = document.createElement('section');
         section.className = 'wizard';
         const heading = document.createElement('h2');

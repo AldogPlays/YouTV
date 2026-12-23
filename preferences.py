@@ -36,7 +36,7 @@ def save_storage(root, changes):
     values = load(root)
     fields = {k: values[k] for k in PRESETS["Conservative"]}
     validate(fields | changes)
-    configuration.settings(root, "preferences", changes)
+    configuration.settings(root, "preferences", dict(changes, storage_pending=False))
 
 
 def validate(values):

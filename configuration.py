@@ -47,6 +47,11 @@ _SOURCE = re.compile(
 )
 
 
+def valid_number(number):
+    # JSON numeric identifiers must round-trip through browser integers.
+    return type(number) is int and 1 <= number < 2**53
+
+
 def validate(channels):
     if not isinstance(channels, list):
         raise ValueError("Expected a list of Channels")
@@ -60,8 +65,8 @@ def validate(channels):
         if type(channel.get("enabled", True)) is not bool:
             raise ValueError(f"Invalid enabled flag at Channel entry {index}")
         number = channel.get("number")
-        if type(number) is not int or not 1 <= number < 2**63:
-            raise ValueError(f"Expected a positive Channel number at entry {index}")
+        if not valid_number(number):
+            raise ValueError(f"Expected a positive Channel number up to 9007199254740991 at entry {index}")
         if number in numbers:
             raise ValueError(f"Duplicate Channel number {number}")
         numbers.add(number)
@@ -111,6 +116,16 @@ def _store(db, channels):
                (json.dumps(channels, allow_nan=False),))
 
 
+def scheduling_state(db):
+    return dict(db.execute("""SELECT key,value FROM configuration
+                            WHERE key IN ('channels','preferences','exclusions')"""))
+
+
+def snapshot(root):
+    with _writer(root) as db:
+        return scheduling_state(db)
+
+
 def load(root, legacy=Path("channels.toml")):
     """Read the active lineup. Even an empty lineup marks migration complete."""
     with _writer(root) as db:
@@ -139,6 +154,10 @@ def _load(db, root, legacy):
                 or (root / "current").exists() or any(root.glob("[0-9]*"))
                 or db.execute("SELECT 1 FROM scans UNION ALL SELECT 1 FROM episodes LIMIT 1").fetchone()):
             channels = _read(data)
+    if db.execute("SELECT 1 FROM episodes WHERE file IS NOT NULL LIMIT 1").fetchone():
+        values = recovery.read(db, "preferences")
+        if "global_gib" not in values:
+            recovery.write(db, "preferences", dict(values, storage_pending=True))
     _store(db, channels)
     return channels
 

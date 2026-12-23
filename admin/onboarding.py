@@ -15,6 +15,7 @@ def review(root, body=None):
         changes = body.get("preferences", {})
         if "preferences" in body:
             preferences.validate(changes)
+            changes = dict(changes, storage_pending=False)
         if step == "channels" and channels:
             step = "jellyfin"
         changes = {**changes, "step": step}

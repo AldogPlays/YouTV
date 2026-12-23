@@ -7,6 +7,7 @@ import http.client
 from contextlib import closing
 import os
 import shutil
+import uuid
 import xml.etree.ElementTree as ET
 
 
@@ -89,16 +90,25 @@ def publish_lineup(root, plans, *, statuses=None):
     for c in lineup:
         ET.parse(slot / "xmltv" / (c["tvg_id"] + ".xml"))
     address = os.getenv("YOUTV_BROADCASTER")
-    if address:
-        notify(address, "/prepare/" + slot.name)
     if statuses is not None:
         publish(slot / "availability.json", json.dumps(statuses))
     link = root / ".next"
     link.unlink(missing_ok=True)
     link.symlink_to(slot.name, target_is_directory=True)
+    if address:
+        # The supervisor is read-only. Arm exactly this generation before
+        # swapping the link, so a lost acknowledgement leaves the old feed live.
+        generation = uuid.uuid4().hex
+        publish(slot / "generation", generation)
+        notify(address, "/prepare/" + slot.name)
+        notify(address, "/commit/" + generation)
     link.replace(current)
     if address:
-        notify(address, "/commit")
+        # Wake the poller immediately. The symlink is the durable commit point.
+        try:
+            notify(address, "/activate")
+        except OSError:
+            pass
 
 
 def notify(address, path):

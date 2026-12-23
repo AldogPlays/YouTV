@@ -7,6 +7,14 @@ from test_downloads import TransferFixture
 
 
 class Population(TransferFixture):
+    def test_initial_fill_varies_the_guide_without_replacing_first_airing(self):
+        self.catalogue(2)
+        self.generate()
+        rows = self.guide()
+        self.assertEqual(len(rows), 24)
+        items = json.loads((self.data / "current/101/playout/0_4102444800.json").read_text())["items"]
+        self.assertNotEqual(items[0]["source"], items[1]["source"])
+
     def guide(self, number=101):
         return ET.parse(self.data / f"current/xmltv/youtv.{number}.xml").findall("programme")
 
@@ -16,7 +24,7 @@ class Population(TransferFixture):
 
         def stop_second(args, **kwargs):
             if "--flat-playlist" not in args and self.transfers:
-                self.assertEqual(len(self.guide()), 24)
+                self.assertEqual(len(self.guide()), 1)
                 raise KeyboardInterrupt
             return download(args, **kwargs)
 
@@ -123,3 +131,68 @@ class Population(TransferFixture):
         self.generate()
         self.assertEqual(len(self.transfers), 2)
         self.assertEqual(len(list((self.data / "media").glob("*.mp4"))), 2)
+
+    def test_damaged_session_does_not_block_public_transfers_or_guide_extension(self):
+        import os
+        from unittest.mock import patch
+        with patch.dict(os.environ, YOUTV_PRIVATE=str(self.root / "private")):
+            (self.root / "private/youtube.json").write_text("{}")
+            self.generate()
+            end = self.guide()[-1].get("stop")
+            self.clock += 3600
+            self.generate()
+            self.assertGreater(self.guide()[-1].get("stop"), end)
+            self.assertEqual(len(self.transfers), 1)
+            status = self.request("/api/youtube", cookie=self.cookie)
+            self.assertEqual(json.loads(status[1])["state"], "disconnected")
+
+    def test_lower_target_honours_priority_while_window_closed(self):
+        self.catalogue(3)
+        self.request("/api/download-settings", dict(window_start="09:00", window_end="10:00"), self.cookie)
+        self.generate()
+        last = next(job for job in self.jobs()["queue"] if job["video"] == "00000000002")
+        self.request("/api/downloads", dict(id=last["id"], action="prioritize"), self.cookie)
+        self.request("/api/download-settings", dict(target_hours=1), self.cookie)
+        self.generate()
+        self.assertEqual(self.jobs()["queue"][0]["id"], last["id"])
+        self.request("/api/download-settings", dict(window_start="", window_end=""), self.cookie)
+        self.generate()
+        self.assertTrue(self.transfers[0].endswith("00000000002"))
+
+    def test_disable_during_transfer_prevents_publication_and_further_admissions(self):
+        self.catalogue(3)
+        download = self.downloader
+
+        def disable(args, **kwargs):
+            result = download(args, **kwargs)
+            if self.transfers:
+                for number in (101, 102):
+                    response = self.request("/api/channels", dict(action="disable", number=number), self.cookie)
+                    self.assertEqual(response[0], 200)
+            return result
+
+        self.downloader = disable
+        self.generate()
+        self.assertEqual(len(self.transfers), 1)
+        self.assertFalse((self.data / "current/xmltv/youtv.101.xml").exists())
+        self.assertEqual(len(list((self.data / "media").glob("*.mp4"))), 1)
+
+    def test_guide_extends_before_first_airing_ends_if_second_transfer_stalls(self):
+        import time
+        self.catalogue(2)
+        download = self.downloader
+        first = []
+
+        def slow(args, **kwargs):
+            if "--flat-playlist" not in args and self.transfers:
+                if not first:
+                    first.append(self.guide()[0].attrib)
+                    time.time.return_value += 1800
+                    raise subprocess.TimeoutExpired(args, .25)
+                self.assertGreaterEqual(len(self.guide()), 24)
+                self.assertEqual(first[0], self.guide()[0].attrib)
+            return download(args, **kwargs)
+
+        self.downloader = slow
+        self.generate()
+        self.assertEqual(len(self.transfers), 2)

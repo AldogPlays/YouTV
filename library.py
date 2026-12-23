@@ -74,8 +74,13 @@ def scan(db, source, now, url, tab):
             if not item or not ID.fullmatch(item.get("id") or ""):
                 continue
             video = item["id"]
-            db.execute("""INSERT OR IGNORE INTO episodes(video,title,creator,published,duration)
-                VALUES(?,?,?,?,?)""", (video, item.get("title") or video,
+            db.execute("""INSERT INTO episodes(video,title,creator,published,duration)
+                VALUES(?,?,?,?,?) ON CONFLICT(video) DO UPDATE SET
+                title=CASE WHEN excluded.title<>excluded.video THEN excluded.title ELSE episodes.title END,
+                creator=coalesce(excluded.creator,episodes.creator),
+                published=coalesce(nullif(excluded.published,0),episodes.published),
+                duration=coalesce(nullif(excluded.duration,0),episodes.duration)
+                WHERE episodes.added IS NULL""", (video, item.get("title") or video,
                 item.get("channel") or data.get("channel"), eligibility.published(item),
                 round(1000 * (item.get("duration") or 0))))
             if (item.get("age_limit") or 0) >= 18:
@@ -219,6 +224,11 @@ def intact_media(root, row):
     return path.is_file() and path.stat().st_size == row["bytes"]
 
 
+def requested(db):
+    return {row[0] for row in db.execute(
+        "SELECT video FROM downloads WHERE state='pending' AND (priority OR retries > 0)")}
+
+
 def select_work(db, channel, now, *, fill=True, auto_retry=True, deficit=0):
     number = channel["number"]
     current = members(db, number)
@@ -239,15 +249,17 @@ def select_work(db, channel, now, *, fill=True, auto_retry=True, deficit=0):
         # Bound each cycle even when flat-playlist durations are missing.
         picks = {r["video"]: r for rows in choices.values() for r in rows}
 
+        explicit = requested(db)
+
         def rank(row):
-            return (row["video"] in waiting, not row["added"], row["published"] or 0)
+            return (row["video"] in explicit, row["video"] in waiting, not row["added"], row["published"] or 0)
 
         batch = []
         for row in sorted(picks.values(), key=rank, reverse=True):
+            if (deficit <= 0 or len(batch) >= PAGE) and row["video"] not in explicit:
+                break
             batch.append(row)
             deficit -= row["duration"] or 0
-            if deficit <= 0 or len(batch) >= PAGE:
-                break
         return batch
     if not choices or not fill:
         return list(pending.values())
@@ -354,7 +366,7 @@ def attempt(db, root, number, key, maximum, policy, now):
             downloads.transition(db, key, "failed", now)
 
 
-def make_room(db, root, number, protected, limit, needed):
+def make_room(db, root, number, protected, limit, needed, playable):
     if needed > limit:
         return False
     current = members(db, number)
@@ -362,14 +374,15 @@ def make_room(db, root, number, protected, limit, needed):
     for victim in current:
         if room >= needed:
             break
-        if victim["video"] in protected or len(members(db, number)) < 2:
+        if victim["video"] in protected or playable == {victim["video"]}:
             continue
         release(db, root, number, victim)
+        playable.discard(victim["video"])
         room += victim["bytes"]
     return room >= needed
 
 
-def refresh_all(db, root, channels, protected, now, work, progress=None, pools=None):
+def refresh_all(db, root, channels, protected, now, work, progress=None, pools=None, check_state=None):
     """Share admission across Channels. Only yt-dlp processes run in parallel."""
     values = preferences.load(root)
     policy = preferences.policy(root)
@@ -394,10 +407,14 @@ def refresh_all(db, root, channels, protected, now, work, progress=None, pools=N
 
     def room(number, needed):
         # Filling adds variety. Only normal rotation can replace eligible media.
-        keep = protected[number]
+        keep = protected[number] | storage.withdrawn(db, number, now)
+        if values.get("storage_pending"):
+            keep.update(row["video"] for row in members(db, number))
         if number in filling:
-            keep = keep.union(k for k, r in pools[number].items() if not r.get("retiring"))
-        return make_room(db, root, number, keep, limits[number], needed)
+            keep = keep.union(pools[number])
+        eligible = ({key for key, item in pools[number].items() if not item.get("published_only")}
+                    if pools is not None else {row["video"] for row in members(db, number)})
+        return make_room(db, root, number, keep, limits[number], needed, eligible)
 
     def share(row):
         key = row["video"]
@@ -416,7 +433,7 @@ def refresh_all(db, root, channels, protected, now, work, progress=None, pools=N
             if filling_done:
                 filling.difference_update(filling_done)
                 with db:
-                    for key in list(remaining):
+                    for key in remaining.keys() - requested(db):
                         owners[key] = [n for n in owners[key] if n not in filling_done]
                         if not owners[key]:
                             del remaining[key]
@@ -425,6 +442,8 @@ def refresh_all(db, root, channels, protected, now, work, progress=None, pools=N
     try:
         while remaining or active:
             for selected in downloads.ordered(db, remaining.values()):
+                if check_state:
+                    check_state()
                 if len(active) >= policy["concurrency"]:
                     break
                 key = selected["video"]

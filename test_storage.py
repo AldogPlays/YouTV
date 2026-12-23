@@ -162,3 +162,28 @@ sources = []
         self.generate()
         self.assertEqual(self.usage()["physical_bytes"], 14)
         self.assertTrue((self.data / "media/yyyyyyyyyyy.mp4").exists())
+
+    def test_reenabled_channel_keeps_withdrawn_media_until_expiry(self):
+        self.channels = [self.channels[0]]
+        self.channels[0]["sources"].append("https://www.youtube.com/@extra")
+        self.generate()
+        self.channels[0]["enabled"] = False
+        self.generate()
+        self.usage({"global_gib": 7 / GIB})
+        self.channels[0]["enabled"] = True
+        self.generate()
+        self.assertEqual(self.usage()["physical_bytes"], 14)
+        self.clock += 25 * 3600
+        self.generate(offline=True)
+        self.assertEqual(self.usage()["physical_bytes"], 7)
+
+    def test_replace_expired_ineligible_last_episode_in_full_pool(self):
+        self.channels = [dict(self.channels[0], cache_gib=7 / GIB)]
+        self.generate()
+        self.channels[0]["sources"] = ["https://www.youtube.com/@extra"]
+        self.generate()
+        self.assertEqual(len(self.transfers), 1)
+        self.clock += 25 * 3600
+        self.generate()
+        self.assertTrue((self.data / "media/abcde123456.mp4").exists())
+        self.assertFalse((self.data / "media/ABCDEFGHIJK.mp4").exists())

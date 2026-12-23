@@ -63,6 +63,19 @@ if (form) {
                 applied: 'Configuration applied.' + (refresh ? ' Refresh guide data in Jellyfin Live TV.' : ''),
                 failed: 'Configuration failed to apply. The scheduler will retry automatically.'
             }[state];
+            if (state === 'applied' && refresh) {
+                const done = document.createElement('button');
+                done.textContent = 'Guide refreshed';
+                done.onclick = async () => {
+                    try {
+                        await api('/api/application', {acknowledge: true});
+                        status.textContent = 'Configuration applied.';
+                    } catch (error) {
+                        status.textContent = error.message;
+                    }
+                };
+                status.append(' ', done);
+            }
         } catch (error) {
             status.textContent = error.message;
         }

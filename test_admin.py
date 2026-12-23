@@ -110,6 +110,29 @@ class WebAdministration(AdminServer):
             configuration.save(root, [dict(number=0, name="Invalid", sources=[])])
         self.assertEqual(state(), "saved")
 
+    def test_rejected_commit_preserves_last_publication(self):
+        import broadcast
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from threading import Thread
+
+        class RejectCommit(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(204 if self.path.startswith("/prepare/") else 503)
+                self.end_headers()
+
+        root = self.root / "data"
+        broadcast.publish_lineup(root, [(dict(number=101, name="First"), {}, [])])
+        original = (root / "current/lineup.json").read_text()
+        with HTTPServer(("127.0.0.1", 0), RejectCommit) as service:
+            Thread(target=service.serve_forever, daemon=True).start()
+            address = f"127.0.0.1:{service.server_port}"
+            try:
+                with patch.dict(os.environ, YOUTV_BROADCASTER=address), self.assertRaises(OSError):
+                    broadcast.publish_lineup(root, [])
+            finally:
+                service.shutdown()
+        self.assertEqual((root / "current/lineup.json").read_text(), original)
+
     def test_unreachable_broadcaster_retains_last_publication(self):
         import configuration
         import youtv
@@ -260,3 +283,8 @@ class WebAdministration(AdminServer):
         broadcast.publish_lineup(root, [(dict(number=101, name="Previous"), {}, [])])
         youtv.generate(root, [])
         self.assertTrue(json.loads(self.request("/api/application", cookie=cookie)[1])["refresh"])
+        youtv.generate(root, [], offline=True)
+        self.assertTrue(json.loads(self.request("/api/application", cookie=cookie)[1])["refresh"])
+        response = self.request("/api/application", {"acknowledge": True}, cookie)
+        self.assertEqual(response[0], 200)
+        self.assertFalse(json.loads(response[1])["refresh"])

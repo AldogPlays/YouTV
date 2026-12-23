@@ -8,7 +8,7 @@ export function shareTransfers(panel, changes) {
     if (Object.keys(detail).length) panel.dispatchEvent(new CustomEvent('transferschange', {bubbles: true, detail}));
 }
 
-export async function downloadSettings(panel) {
+export async function downloadSettings(panel, settings) {
     const path = '/api/download-settings';
     panel.innerHTML = `<form hidden>
         <div class="fields">
@@ -47,7 +47,7 @@ export async function downloadSettings(panel) {
         error.textContent = err.message;
         return;
     }
-    panel.parentElement.parentElement.addEventListener('transferschange', event => {
+    settings.addEventListener('transferschange', event => {
         if (event.target === panel) return;
         for (const [key, value] of Object.entries(event.detail)) {
             values[key] = form.elements[key].value = value;

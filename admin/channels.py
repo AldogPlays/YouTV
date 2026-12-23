@@ -15,7 +15,7 @@ def listing(root):
 def change(root, body):
     number = body.get("number")
     action = body.get("action")
-    if type(number) is not int or not 1 <= number <= 2**53 - 1:
+    if not configuration.valid_number(number):
         raise ValueError("Enter a positive whole Channel number.")
     if action in ("create", "rename") and body.keys() == {"action", "number", "name"}:
         name = body["name"]
@@ -28,8 +28,11 @@ def change(root, body):
         changes = {"enabled": action == "enable"}
     else:
         raise ValueError("Invalid Channel action or fields.")
-    with configuration.edit(root) as channels:
+    with configuration.edit(root, with_db=True) as (channels, db):
         if action == "create":
+            if ((root / str(number) / "history.sqlite3").exists()
+                    or db.execute("SELECT 1 FROM pool WHERE channel=?", (number,)).fetchone()):
+                raise ValueError("Channel number reserved for retained data. Choose another number.")
             channels.append(dict(number=number, sources=[], **changes))
             return
         channel = next((c for c in channels if c["number"] == number), None)

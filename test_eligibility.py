@@ -29,6 +29,17 @@ class Eligibility(TransferFixture):
         path = self.data / f"current/{number}/schedule.json"
         return json.loads(path.read_text()) if path.exists() else []
 
+    def test_refresh_supplies_missing_duration_and_date_for_filtered_episode(self):
+        self.channels = [dict(self.channels[0], filters={self.source: dict(min_seconds=120, from_date="2026-12-01")})]
+        complete = self.episode
+        self.episode = dict(id="ABCDEFGHIJK", title="Upcoming")
+        self.generate()
+        self.assertFalse(self.transfers)
+        self.episode = complete
+        self.clock += 13 * 3600
+        self.generate()
+        self.assertTrue(self.guide(101))
+
     def test_inclusive_bounds_and_keyword_changes_preserve_published_airings(self):
         rules = dict(min_seconds=3600, max_seconds=3600, from_date="2026-12-22",
                      to_date="2026-12-22", include=["other", "travel"], exclude=["trailer"])
