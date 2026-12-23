@@ -185,3 +185,20 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 .tv-guide dialog img { display: block; width: 100%; margin: 12px 0 }
 .tv-guide dialog a { color: var(--accent) }
 .dashboard summary { color: var(--accent); cursor: pointer; font-weight: 600; margin-bottom: 12px }
+
+.catalogue form, .catalogue footer, .catalogue details div {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px;
+}
+.catalogue input, .catalogue select { min-width: 0; max-width: 100%; flex: 1 1 145px }
+.catalogue input { flex-basis: 200px }
+.catalogue details { background: var(--panel); border-bottom: 1px solid var(--line); padding: 0 14px; overflow-wrap: anywhere }
+.catalogue summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 12px 0 }
+.catalogue summary::before { content: "▸"; color: var(--accent) }
+.catalogue details[open] summary::before { content: "▾" }
+.catalogue summary strong { flex: 1 1 200px }
+.catalogue small { display: block; color: var(--muted); font-weight: normal }
+.catalogue summary span { color: var(--accent) }
+.catalogue em { color: #f2ca79; font-style: normal }
+.catalogue details select { flex-grow: 0; flex-basis: 240px }
+.catalogue ol { margin: 8px 0 0; padding: 0 0 12px; list-style: none; color: var(--muted); max-height: 220px; overflow: auto }
+.catalogue footer { margin-top: 12px }

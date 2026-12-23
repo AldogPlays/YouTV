@@ -8,7 +8,7 @@ import availability
 import configuration
 import youtube_session
 from . import channels, discovery, guide, health, onboarding, sources
-from . import backups, notifications
+from . import backups, catalogue, notifications
 
 
 def dispatch(root, method, path, query, body):
@@ -18,6 +18,12 @@ def dispatch(root, method, path, query, body):
         return configuration.export(root, query.get("id", [None])[0])
     if path == "/api/backups" and method == "GET":
         return configuration.backups(root)
+    if path == "/api/library" and method == "POST":
+        catalogue.change(root, body)
+        downloads.wake.set()
+        return {"saved": True}
+    if path == "/api/library" and method == "GET":
+        return catalogue.listing(root, query)
     if path == "/api/guide" and method == "GET":
         return guide.listing(root)
     if path == "/api/notifications":

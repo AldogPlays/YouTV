@@ -5,7 +5,15 @@ FORMATS = {"videos": True, "shorts": False, "streams": False}
 OPTIONS = {"min_seconds", "max_seconds", "from_date", "to_date", "include", "exclude"}
 
 
+def validate_exclusions(videos):
+    import library
+    if not isinstance(videos, list) or any(
+            not isinstance(v, str) or not library.ID.fullmatch(v) for v in videos):
+        raise ValueError("Invalid excluded Episode IDs.")
+
+
 def validate(channel):
+    validate_exclusions(channel.get("excluded", []))
     if type(channel.get("allow_restricted", True)) is not bool:
         raise ValueError("Choose whether to allow age-restricted Episodes.")
     assignments = channel.get("filters", {})
@@ -68,6 +76,8 @@ def tabs(source, channels):
 
 
 def eligible(channel, source, row):
+    if row["video"] in channel.get("excluded", ()) or row["video"] in channel.get("global_excluded", ()):
+        return False
     rules = channel.get("filters", {}).get(source, {})
     if row["restricted"] and not channel.get("allow_restricted", True):
         return False

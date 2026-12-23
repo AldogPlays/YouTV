@@ -54,7 +54,7 @@ def validate(channels):
     for index, channel in enumerate(channels, 1):
         if not isinstance(channel, dict) or channel.keys() - {
             "number", "name", "enabled", "sources", "cache_gib", "height", "freshness",
-            "filters", "allow_restricted", "description", "group", "logo"
+            "filters", "allow_restricted", "description", "group", "logo", "excluded"
         }:
             raise ValueError(f"Invalid settings at Channel entry {index}")
         if type(channel.get("enabled", True)) is not bool:
