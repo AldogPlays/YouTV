@@ -1,4 +1,5 @@
 """Exercise Channel changes through the authenticated inspector API."""
+import base64
 import json
 
 import configuration
@@ -42,6 +43,22 @@ class Channels(AdminServer):
         self.channels(dict(action="rename", number=1, name="Other", sources=[]), 400)
         self.assertEqual(self.channels(), original)
 
+    def test_branding_survives_restart_and_rejects_playlist_injection(self):
+        self.channels(dict(action="create", number=101, name="One"))
+        edit = dict(action="branding", number=101, group="Arts & Culture", description="An evening of jazz.")
+        saved, = self.channels(edit)
+        self.assertEqual(saved["group"], "Arts & Culture")
+        self.assertEqual(saved["description"], "An evening of jazz.")
+        self.assertNotIn("logo", saved)
+        for fields in (dict(group='Films" tvg-logo="xxx'), dict(group="One\nTwo"),
+                       dict(description=True), dict(logo_url="https://example.org")):
+            self.channels(edit | fields, 400)
+        self.server.shutdown()
+        self.server.server_close()
+        self.start()
+        self.cookie = self.request("/api/login", self.password)[2].split(";")[0]
+        self.assertEqual(self.channels(), [saved])
+
     def test_disable_and_resume_cached_channel(self):
         fixture = PlaybackFixture()
         fixture.prepare(self.root / "data")
@@ -61,3 +78,42 @@ class Channels(AdminServer):
         restored, other = self.channels()
         self.assertEqual(restored["sources"], fixture.first["sources"])
         self.assertEqual(restored["state"], "on-air")
+
+    def test_branding_preserves_the_published_schedule(self):
+        fixture = PlaybackFixture()
+        fixture.prepare(self.root / "data")
+        configuration.save(fixture.root, [fixture.first])
+        fixture.generate(0, [fixture.first])
+        schedule = fixture.feed / "101/playout/0_4102444800.json"
+        guide = fixture.feed / "xmltv/youtv.101.xml"
+        original = schedule.read_bytes(), guide.read_bytes()
+        for logo in (RED, WIDE, None):
+            self.channels(dict(action="branding", number=101, group="Arts", description="Jazz", logo=logo))
+            fixture.generate(0, configuration.load(fixture.root), offline=True)
+            listing, = json.loads((fixture.feed / "lineup.json").read_text())["channels"]
+            self.assertEqual((listing["tvg_id"], listing["group"]), ("youtv.101", "Arts"))
+            if logo:
+                image = fixture.feed / listing["logo"].lstrip("/")
+                self.assertEqual(image.read_bytes(), base64.b64decode(logo))
+            else:
+                self.assertNotIn("logo", listing)
+            self.assertEqual((schedule.read_bytes(), guide.read_bytes()), original)
+
+    def test_replace_or_remove_logo_without_losing_branding_on_bad_upload(self):
+        self.channels(dict(action="create", number=101, name="One"))
+        edit = dict(action="branding", number=101, group="", description="")
+        saved = self.channels(dict(edit, logo=RED))
+        self.assertEqual(saved[0]["logo"], RED)
+        for logo in ("not base64!", "PHN2Zy8+", RED[:-8], RED.replace("GP4", "GQ4"),
+                     TOO_WIDE, "A" * 90000, False, ""):
+            self.channels(dict(edit, logo=logo, group="Unwanted"), 400)
+        self.assertEqual(self.channels(), saved)
+        self.channels(dict(edit, logo=WIDE))
+        self.assertEqual(self.channels(edit)[0]["logo"], WIDE)
+        self.assertNotIn("logo", self.channels(dict(edit, logo=None))[0])
+
+
+# Static 1, 2 and 513 pixel wide RGBA PNGs.
+RED = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+WIDE = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII="
+TOO_WIDE = "iVBORw0KGgoAAAANSUhEUgAAAgEAAAABCAYAAABHeX1IAAAAGklEQVR4nO3BAQEAAAgCIPs/WocEXJMGAHhnBfUCACxaTbIAAAAASUVORK5CYII="

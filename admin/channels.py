@@ -22,6 +22,8 @@ def change(root, body):
         if not isinstance(name, str) or not name.strip() or not name.isprintable():
             raise ValueError("Enter a Channel name without control characters.")
         changes = {"name": name.strip()}
+    elif action == "branding" and body.keys() - {"logo"} == {"action", "number", "group", "description"}:
+        changes = {key: body[key] for key in ("group", "description")}
     elif action in ("enable", "disable") and body.keys() == {"action", "number"}:
         changes = {"enabled": action == "enable"}
     else:
@@ -33,6 +35,11 @@ def change(root, body):
         channel = next((c for c in channels if c["number"] == number), None)
         if channel is None:
             raise ValueError("Channel no longer exists.")
+        if action == "branding" and "logo" in body:
+            if body["logo"] is None:
+                channel.pop("logo", None)
+            else:
+                channel["logo"] = body["logo"]
         channel.update(changes)
 
 

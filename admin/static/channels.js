@@ -1,3 +1,4 @@
+import {branding, mark} from "./branding.js";
 import {programming} from './programming.js';
 import {deletion} from './deletion.js';
 import {api} from './api.js';
@@ -7,17 +8,13 @@ const endpoint = '/api/channels';
 const states = {empty: 'Empty', preparing: 'Preparing', 'on-air': 'On air', disabled: 'Disabled', failed: 'Failed'};
 
 function identity(element, channel) {
-    const mark = document.createElement('span');
-    mark.className = 'channel-mark';
-    mark.setAttribute('aria-hidden', 'true');
-    mark.textContent = channel.name.trim().split(/\s+/).slice(0, 2).map(word => [...word][0]).join('').toUpperCase();
     const title = document.createElement('strong');
     title.textContent = channel.number + ' · ' + channel.name;
-    element.append(mark, title);
+    element.append(mark(channel), title);
 }
 
 
-const sections = [programming, sources, deletion];
+const sections = [branding, programming, sources, deletion];
 
 export async function channels(view) {
     let lineup = await api(endpoint);

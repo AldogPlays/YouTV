@@ -39,6 +39,10 @@ Use the broadcaster's LAN address for HOST. Refresh guide data after a lineup ch
 
 ## Channels and storage
 
+In Channels → Branding, preview or remove a PNG logo (up to 512 × 512 pixels and 64 KiB after conversion). YouTV shows initials without a logo. Descriptions stay in YouTV. Groups appear in M3U and logos in both M3U and XMLTV. Jellyfin retrieves logos from the same private broadcaster address as the feeds. Refresh guide data after changes apply.
+
+Channel settings include descriptions, groups and the validated PNG itself. Keep these fields in configuration backups. A logo adds up to 87,384 bytes of base64 text per Channel. The scheduler regenerates published copies when applying the lineup.
+
 In Channels → Sources, search YouTube for Creators or playlists without a key or account. Browse shows up to 12 uploads or playlist videos. Use Playlists to explore a Creator’s collections. Individual videos are informational. Choose Add to preview the Source, then confirm with Add Source. If search fails, paste the Creator or playlist URL and choose Preview.
 
 SQLite in the data directory owns the lineup. The first startup imports a custom [channels.toml](channels.toml) once. On a fresh dataset, a missing file or the unmodified bundled example starts an empty lineup. Existing installations with Catalogue entries, Source scans, numbered directories or a published lineup also import the bundled file. Keep the original Channel numbers to preserve Media pools, guide IDs and Airings.

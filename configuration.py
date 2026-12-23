@@ -7,6 +7,7 @@ from pathlib import Path
 import tomllib
 
 import library
+import artwork
 import eligibility
 
 
@@ -50,7 +51,7 @@ def validate(channels):
     for index, channel in enumerate(channels, 1):
         if not isinstance(channel, dict) or channel.keys() - {
             "number", "name", "enabled", "sources", "cache_gib", "height", "freshness",
-            "filters", "allow_restricted", "excluded"
+            "filters", "allow_restricted", "description", "group", "logo", "excluded"
         }:
             raise ValueError(f"Invalid settings at Channel entry {index}")
         if type(channel.get("enabled", True)) is not bool:
@@ -64,6 +65,15 @@ def validate(channels):
         name = channel.get("name")
         if not isinstance(name, str) or not name.strip() or not name.isprintable():
             raise ValueError(f"Channel {number} needs a name")
+        if "logo" in channel:
+            channel["logo"] = artwork.logo(channel["logo"])
+        group = channel.get("group", "")
+        if not isinstance(group, str) or len(group) > 80 or not group.isprintable() or '"' in group:
+            raise ValueError("Enter a group of up to 80 characters without double quotes or controls.")
+        description = channel.get("description", "")
+        if (not isinstance(description, str) or len(description) > 1000
+                or not description.replace("\n", "").isprintable()):
+            raise ValueError("Enter a description of up to 1000 characters without controls.")
         sources = channel.get("sources")
         if not isinstance(sources, list) or not all(
             isinstance(source, str) and _SOURCE.fullmatch(source) for source in sources
