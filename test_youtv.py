@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 import sqlite3
 import subprocess
+from test_downloads import SimulatedTransfer
 import time
 from contextlib import closing
 import library
@@ -181,7 +182,7 @@ class LibraryTests(unittest.TestCase):
 
         probe = {"format": {"duration": "3600"},
                  "streams": [{"codec_type": "audio"}, {"codec_type": "video"}]}
-        with patch("subprocess.run", side_effect=download), \
+        with patch("subprocess.Popen", SimulatedTransfer), patch("subprocess.run", side_effect=download), \
              patch("subprocess.check_output", return_value=json.dumps(probe).encode()):
             youtv.generate(self.root, channels)
 
@@ -241,7 +242,7 @@ class LibraryTests(unittest.TestCase):
         with self.db:
             self.db.execute("INSERT INTO sources VALUES('source','aaaaaaaaaaa')")
         result = subprocess.CompletedProcess([], 1, "", "Sign in to confirm your age")
-        with patch("library.subprocess.run", return_value=result):
+        with patch("subprocess.Popen", SimulatedTransfer), patch("library.subprocess.run", return_value=result):
             library.refresh(self.db, self.root, self.channel, set(), 123)
         self.assertEqual(list(library.playable(self.db, self.root, self.channel)), ["aaaaaaaaaaa"])
         self.assertEqual(self.db.execute("SELECT failure FROM episodes WHERE video=?",

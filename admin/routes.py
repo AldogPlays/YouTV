@@ -32,7 +32,11 @@ def dispatch(root, method, path, query, body):
     if method == "GET" and path == "/api/storage":
         with closing(library.connect(root)) as db:
             return storage.report(db, root, configuration.load(root))
-    if method == "GET" and path == "/api/downloads":
+    if path == "/api/downloads" and method in ("GET", "POST"):
+        sources = dict.fromkeys(s for c in configuration.load(root) if c.get("enabled", True)
+                                for s in c["sources"])
         with closing(library.connect(root)) as db:
-            return downloads.activity(db)
+            if method == "POST":
+                downloads.change(db, body, sources)
+            return downloads.activity(db, sources)
     raise LookupError(path)
