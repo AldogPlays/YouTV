@@ -1,5 +1,6 @@
 """Stage ErsatzTV Next configurations and keep existing tunes on their HLS worker."""
 from contextlib import closing
+import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import json
@@ -24,6 +25,16 @@ class Worker:
         self.process = None
         self.lineup = json.loads((slot / "lineup.json").read_text())
         self.channels = self.lineup["channels"]
+        # Keep active logos alive when the scheduler reuses a staging slot.
+        self.logos = {}
+        for channel in self.channels:
+            if path := channel.get("logo"):
+                if not re.fullmatch(r"/logos/[a-f0-9]{64}\.png", path):
+                    raise ValueError("Unexpected logo path")
+                png = (slot / path[1:]).read_bytes()
+                if path != "/logos/" + hashlib.sha256(png).hexdigest() + ".png":
+                    raise ValueError("Invalid staged logo")
+                self.logos[path] = png
         self.configs = {c["number"]: (slot / c["number"] / "channel.json").read_bytes()
                         for c in self.channels}
 
@@ -65,6 +76,12 @@ class Worker:
             if (f'tvg-id="{tvg}" tvg-chno="{number}" channel-number="{number}" tvg-name="{name}"'
                     not in playlist or guide.findtext(f"channel[@id='{tvg}']/display-name") != f"{number} {name}"):
                 raise RuntimeError("Next skipped a Channel")
+            listing = next(line for line in playlist.splitlines() if line.startswith(f'#EXTINF:0 tvg-id="{tvg}"'))
+            icon = guide.find(f"channel[@id='{tvg}']/icon")
+            if (f'group-title="{channel["group"]}"' not in listing
+                    or (icon.get("src") if icon is not None else None) != channel.get("logo")
+                    or ("logo" in channel and f'tvg-logo="{channel["logo"]}"' not in listing)):
+                raise RuntimeError("Next returned incomplete branding")
             expected.extend(ET.parse(slot / "xmltv" / (tvg + ".xml")).findall("programme"))
         def listings(rows):
             return [(r.attrib, r.findtext("title")) for r in rows]
@@ -158,6 +175,18 @@ class Control(BaseHTTPRequestHandler):
 class Feed(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path
+        active = service.active
+        if active and path in active.logos:
+            png = active.logos[path]
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(png)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            return self.wfile.write(png)
+        host = self.headers.get("Host", "localhost")
+        if not re.fullmatch(r"(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:]+\])(?::[0-9]{1,5})?", host):
+            return self.send_error(400)
         if match := re.fullmatch(r"/view/([\w.-]+)(/session/.*)", path):
             worker = service.sessions.get(match[1])
             path = match[2]
@@ -169,7 +198,7 @@ class Feed(BaseHTTPRequestHandler):
             return self.send_error(503)
         worker.last_request = time.monotonic()
         with closing(http.client.HTTPConnection("127.0.0.1", worker.port, timeout=65)) as client:
-            headers = {"Host": self.headers.get("Host", "localhost")}
+            headers = {"Host": host}
             if "Range" in self.headers:
                 headers["Range"] = self.headers["Range"]
             try:
@@ -181,8 +210,14 @@ class Feed(BaseHTTPRequestHandler):
             for field in ("Content-Type", "Content-Range", "Accept-Ranges", "Cache-Control"):
                 if field in response.headers:
                     self.send_header(field, response.headers[field])
-            if path.startswith("/channel/"):
-                data = response.read().replace(b"/session/", f"/view/{worker.key}/session/".encode())
+            if path.startswith("/channel/") or (worker.logos and path in ("/channels.m3u", "/xmltv.xml")):
+                data = response.read()
+                if path.startswith("/channel/"):
+                    data = data.replace(b"/session/", f"/view/{worker.key}/session/".encode())
+                else:
+                    # Use the same address Jellyfin used for this request, including LAN port mappings.
+                    prefix = b'tvg-logo="' if path == "/channels.m3u" else b'<icon src="'
+                    data = data.replace(prefix + b"/logos/", prefix + f"http://{host}/logos/".encode())
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)

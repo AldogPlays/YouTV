@@ -113,7 +113,7 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 .choices small { color: var(--muted); font-weight: 400 }
 .choices [data-state=on-air] { color: #80d9b6 }
 .choices [data-state=failed] { color: #ff9f95 }
-.channel-mark { grid-row: span 2; align-self: center; display: grid; place-items: center; background: #2f4a5c; color: #9de7ff; font-size: 14px; width: 38px; height: 38px; border-radius: 5px }
+.channel-mark { flex: none; overflow: hidden; grid-row: span 2; align-self: center; display: grid; place-items: center; background: #2f4a5c; color: #9de7ff; font-size: 14px; width: 38px; height: 38px; border-radius: 5px }
 .channel-split > section:last-child { padding: 16px }
 .channel-split h2, .channel-split h3 { font-size: 17px; margin: 0; display: flex; align-items: center; gap: 10px; min-width: 0 }
 .channel-split h3 { font-size: 15px; margin-bottom: 12px }
@@ -154,3 +154,9 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 .programming .program-fields label { min-width: 0; margin: 0 }
 .programming select { display: block; width: 100%; margin-top: 4px }
 .programming [role=status] { margin-left: 8px }
+
+.channel-mark img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit }
+.branding summary { color: var(--accent); cursor: pointer }
+.branding textarea { display: block; width: 100%; resize: vertical; margin-top: 4px }
+.branding .channel-actions { justify-content: flex-start }
+.branding .channel-mark { width: 64px; height: 64px }

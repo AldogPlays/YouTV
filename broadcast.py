@@ -1,5 +1,7 @@
 """Publish a complete generation of guide, channel definitions and playout."""
 from datetime import datetime
+import base64
+import hashlib
 import json
 import http.client
 from contextlib import closing
@@ -60,8 +62,12 @@ def channel_files(root, channel, videos, rows):
                                            height=height, bitrate_kbps=bitrate, buffer_kbps=2*bitrate)))
     entry = dict(number=number, name=channel["name"], group=channel.get("group") or "YouTV",
                  tvg_id=tvg, config=f"./{number}/channel.json")
-    if channel.get("logo_url"):
-        entry["logo"] = channel["logo_url"]
+    if channel.get("logo"):
+        png = base64.b64decode(channel["logo"], validate=True)
+        logo = "logos/" + hashlib.sha256(png).hexdigest() + ".png"
+        (root / "logos").mkdir(exist_ok=True)
+        (root / logo).write_bytes(png)
+        entry["logo"] = "/" + logo
     return entry
 
 

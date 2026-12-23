@@ -1,5 +1,6 @@
 """Optional black-box smoke test. See README for the isolated Docker invocation."""
 from datetime import UTC, datetime, timedelta
+import base64
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 import broadcast
+from test_channels import RED, WIDE
 
 
 @unittest.skipUnless(os.getenv("YOUTV_TEST_FEED"), "requires a disposable broadcaster and data volume")
@@ -42,22 +44,28 @@ class BroadcastTransition(unittest.TestCase):
                                             url], timeout=40)
             return json.loads(data)["streams"][0]["height"]
 
-        def change(name, target):
+        def change(name, target, logo):
             channel = dict(number=101, name=name, height=target, group=name,
-                           logo_url=f"http://example.invalid/{name}.png")
+                           logo=logo)
             broadcast.publish_lineup(root, [(channel, videos, rows)])
             self.assertIn(f'tvg-name="{name}"', read(base + "/channels.m3u"))
             self.assertIn(f'group-title="{name}"', read(base + "/channels.m3u"))
-            self.assertIn(f'tvg-logo="http://example.invalid/{name}.png"', read(base + "/channels.m3u"))
+
             guide = ET.fromstring(read(base + "/xmltv.xml"))
+            icon = guide.find("channel[@id='youtv.101']/icon").get("src")
+            self.assertTrue(icon.startswith(base + "/logos/"))
+            self.assertIn(f'tvg-logo="{icon}"', read(base + "/channels.m3u"))
+            with urlopen(icon, timeout=5) as response:
+                self.assertEqual(response.headers["Content-Type"], "image/png")
+                self.assertEqual(response.read(), base64.b64decode(logo))
             self.assertEqual(guide.findtext("channel/display-name"), "101 " + name)
             self.assertEqual([e.get("start") for e in guide.findall("programme")],
                              [broadcast.guide_time(r["start"]) for r in rows])
 
-        change("First", 720)
+        change("First", 720, RED)
         original = tune()
         self.assertEqual(height(original), 720)
-        change("Second", 1080)
+        change("Second", 1080, WIDE)
         self.assertEqual(height(tune()), 1080)
         self.assertEqual(height(original), 720)
         with self.assertRaises(ET.ParseError):
