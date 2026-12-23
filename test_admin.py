@@ -150,3 +150,45 @@ class WebAdministration(unittest.TestCase):
         self.assertEqual(failed["state"], "failed")
         self.assertIn("refresh", failed["cause"])
         self.assertEqual(failed["playable"], 0)
+
+    def test_watcher_applies_saved_changes_without_restart(self):
+        import configuration
+        import subprocess
+        import sys
+        import time
+
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        root = self.root / "data"
+        configuration.save(root, [])
+        process = subprocess.Popen([sys.executable, str(Path("youtv.py").resolve()), "--watch"],
+                                   cwd=self.root)
+
+        def wait_for_publication():
+            for _ in range(40):
+                state = json.loads(self.request("/api/application", cookie=cookie)[1])
+                if state["state"] == "applied":
+                    return
+                time.sleep(.1)
+            self.fail(f"Watcher left configuration {state}")
+
+        try:
+            wait_for_publication()
+            configuration.save(root, [dict(number=101, name="First", sources=[])])
+            wait_for_publication()
+            configuration.save(root, [])
+            wait_for_publication()
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
+    def test_removing_published_channel_prompts_jellyfin_refresh(self):
+        import broadcast
+        import configuration
+        import youtv
+
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        root = self.root / "data"
+        configuration.save(root, [])
+        broadcast.publish_lineup(root, [(dict(number=101, name="Previous"), {}, [])])
+        youtv.generate(root, [])
+        self.assertTrue(json.loads(self.request("/api/application", cookie=cookie)[1])["refresh"])

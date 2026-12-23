@@ -43,9 +43,12 @@ class BroadcastTransition(unittest.TestCase):
             return json.loads(data)["streams"][0]["height"]
 
         def change(name, target):
-            channel = dict(number=101, name=name, height=target)
+            channel = dict(number=101, name=name, height=target, group=name,
+                           logo_url=f"http://example.invalid/{name}.png")
             broadcast.publish_lineup(root, [(channel, videos, rows)])
             self.assertIn(f'tvg-name="{name}"', read(base + "/channels.m3u"))
+            self.assertIn(f'group-title="{name}"', read(base + "/channels.m3u"))
+            self.assertIn(f'tvg-logo="http://example.invalid/{name}.png"', read(base + "/channels.m3u"))
             guide = ET.fromstring(read(base + "/xmltv.xml"))
             self.assertEqual(guide.findtext("channel/display-name"), "101 " + name)
             self.assertEqual([e.get("start") for e in guide.findall("programme")],

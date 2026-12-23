@@ -60,3 +60,6 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
     .availability > div { grid-template-columns: 1fr auto }
     .availability span:last-child { grid-column: 1 / -1 }
 }
+#application { font-size: 13px; margin: -10px 0 16px }
+#application[data-state=failed] { color: #ff9f95 }
+#application[data-state=pending], #application[data-state=saved] { color: var(--accent) }

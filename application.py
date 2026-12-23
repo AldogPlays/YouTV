@@ -24,8 +24,16 @@ def status(root):
 
 @contextmanager
 def applying(root, channels):
+    def lineup():
+        try:
+            return json.loads((root / "current/lineup.json").read_text())["channels"]
+        except (OSError, ValueError, KeyError):
+            return []
+
+    previous = lineup()
+
     def record(state):
-        data = dict(state=state, revision=revision(channels), refresh=False)
+        data = dict(state=state, revision=revision(channels), refresh=state == "applied" and previous != lineup())
         broadcast.publish(root / ".application.json", json.dumps(data))
 
     record("pending")

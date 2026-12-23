@@ -7,7 +7,7 @@ services:
       - /tmp
     environment:
       YOUTV_READY: /tmp/ready
-      YOUTV_HLS: /tmp
+      YOUTV_BROADCASTER: broadcaster:8411
       YOUTV_ADMIN: "0.0.0.0:8410"
     ports:
       - "${YOUTV_ADMIN_ADDRESS:-127.0.0.1}:${YOUTV_ADMIN_PORT:-8410}:8410"
@@ -21,12 +21,11 @@ services:
       retries: 120
     restart: unless-stopped
   broadcaster:
-    image: ersatztv/next:v0.2.11
+    build:
+      context: .
+      dockerfile: Dockerfile.broadcaster
+    init: true
     user: "${YOUTV_USER:-1000:1000}"
-    depends_on:
-      scheduler:
-        condition: service_healthy
-    command: ["/app/data/current/lineup.json"]
     volumes:
       - ${YOUTV_DATA:-./data}:/app/data:ro
     tmpfs:

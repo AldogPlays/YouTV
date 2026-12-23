@@ -21,7 +21,7 @@ The launcher selects the local Docker client and user socket. The daemon starts 
 1. Copy the checkout including the admin directory and Python modules. Copy .env.example to .env and set YOUTV_ADDRESS to the server's LAN IPv4 address. The default binds only to localhost.
 2. Create separate YOUTV_DATA and YOUTV_PRIVATE directories owned by the scheduler user. See [HTTPS administration](docs/administration.md) before first boot. Set YOUTV_USER to the numeric UID:GID that owns it. The default is 1000:1000. Only use 0:0 with rootless Docker where that maps to the unprivileged daemon owner.
 3. To migrate, stop the source stack with `./compose-local stop`. Copy the **contents** of the active YOUTV_DATA directory including SQLite files, schedules, media, download archives and sidecars to the new dataset. Preserve the channel numbers. Do not copy the laptop's .env or .runtime. Preserve relative symlinks, including current. Keep just one writer.
-4. Run `docker compose up -d --build` from the project directory. Open [HTTPS administration](docs/administration.md) while Compose waits for the first playable lineup. Check `docker compose ps` and `docker compose logs --tail 30`. On a host without a build service, build the scheduler image separately and set its image reference in Compose.
+4. Run `docker compose up -d --build` from the project directory. Open [HTTPS administration](docs/administration.md) while the first lineup is being prepared. Check `docker compose ps` and `docker compose logs --tail 30`. On a host without a build service, build both images separately with Dockerfile and Dockerfile.broadcaster and set their image references in Compose.
 5. After testing both feeds from the Jellyfin network, update the host in Jellyfin if the address changed. Leave the old dataset intact until playback is verified.
 
 ## Jellyfin
@@ -63,7 +63,9 @@ docker compose logs --tail 40 scheduler
 docker compose up -d --build --force-recreate --wait
 ```
 
-For a manual refresh, stop the scheduler, run `docker compose run --rm --no-deps scheduler python youtv.py --fetch`, then start the scheduler again. Only one scheduler may write the dataset. Restart the broadcaster after changing channel names, numbers or quality. Refresh Jellyfin guide data to see updated listings.
+For a manual refresh, stop the scheduler, run `docker compose run --rm --no-deps scheduler python youtv.py --fetch`, then start the scheduler again. Only one scheduler may write the dataset. The watcher checks for saved changes every two seconds between scheduler passes. Check the administration banner for saved, pending, applied or failed changes. Failures retry automatically. Refresh Jellyfin guide data after a lineup change.
+
+ErsatzTV Next v0.2.11 reads Channel definitions at startup. YouTV checks replacement feeds before switching, then routes new tunes to the new process. Existing HLS sessions keep their original target until retuned. Compatible streams can retain their source resolution. Retired processes exit after 90 seconds without requests. Keep the broadcaster control port 8411 private to the Compose network. The broadcaster needs only read access to the media dataset. See [the isolated broadcaster check](docs/broadcaster-test.md) for a real playback test.
 
 The portable base Compose file uses software transcoding for incompatible streams. On this laptop .env selects compose.yaml and compose.vaapi.yaml with COMPOSE_FILE. The optional overlay maps /dev/dri/renderD128 for VA-API. Use it only on hosts with a suitable render device. The broadcaster copies compatible H.264 and AAC streams where possible. The scheduler does not need GPU access.
 

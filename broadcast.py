@@ -58,8 +58,11 @@ def channel_files(root, channel, videos, rows):
                                 video=dict(mode="copy", copy_formats=["h264"], format="h264", width=width,
                                            accel=os.getenv("YOUTV_ACCEL"), vaapi_device="/dev/dri/renderD128",
                                            height=height, bitrate_kbps=bitrate, buffer_kbps=2*bitrate)))
-    return dict(number=number, name=channel["name"], group="YouTV", tvg_id=tvg,
-                config=f"./{number}/channel.json")
+    entry = dict(number=number, name=channel["name"], group=channel.get("group") or "YouTV",
+                 tvg_id=tvg, config=f"./{number}/channel.json")
+    if channel.get("logo_url"):
+        entry["logo"] = channel["logo_url"]
+    return entry
 
 
 def publish_lineup(root, plans, *, statuses=None):

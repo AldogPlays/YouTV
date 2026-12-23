@@ -45,6 +45,23 @@ if (form) {
             document.querySelector('#content').textContent = error.message;
         }
     };
+    const status = document.querySelector('#application');
+    async function checkApplication() {
+        try {
+            const {state, refresh} = await api('/api/application');
+            status.dataset.state = state;
+            status.textContent = {
+                saved: 'Configuration saved. Waiting for the scheduler.',
+                pending: 'Configuration pending. Preparing the guide.',
+                applied: 'Configuration applied.' + (refresh ? ' Refresh guide data in Jellyfin Live TV.' : ''),
+                failed: 'Configuration failed to apply. The scheduler will retry automatically.'
+            }[state];
+        } catch (error) {
+            status.textContent = error.message;
+        }
+        setTimeout(checkApplication, 4000);
+    }
+    checkApplication();
     window.addEventListener('hashchange', render);
     render();
 }
