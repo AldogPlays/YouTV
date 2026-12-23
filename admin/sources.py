@@ -84,7 +84,7 @@ def change(root, body):
                 del _previews[next(iter(_previews))]
             _previews[token] = (root, time.monotonic() + 600, requested, preview["url"])
         return dict(preview, token=token)
-    if action not in ("add", "remove"):
+    if action not in ("add", "remove", "age", "filters"):
         raise ValueError("Invalid Source action.")
     token = body.get("token")
     with _lock:
@@ -96,11 +96,18 @@ def change(root, body):
         if channel is None:
             raise ValueError("Channel no longer exists.")
         sources = channel["sources"]
-        if action == "remove":
+        if action == "age":
+            channel["allow_restricted"] = body.get("allow_restricted")
+            return {"saved": True}
+        if action in ("remove", "filters"):
             url = body.get("url")
             if url not in sources:
                 raise ValueError("Source no longer assigned.")
+            if action == "filters":
+                channel.setdefault("filters", {})[url] = body.get("filters")
+                return {"saved": True}
             sources.remove(url)
+            channel.get("filters", {}).pop(url, None)
             return {"saved": True}
         if any(normalize(url) in entry[2:] for url in sources):
             raise ValueError("This Source is already assigned to this Channel.")

@@ -8,6 +8,7 @@ import tempfile
 import time
 from pathlib import Path
 import downloads
+import eligibility
 import storage
 import preferences
 import youtube_session
@@ -35,17 +36,30 @@ def connect(root):
         CREATE TABLE IF NOT EXISTS pool (
             channel INTEGER, video TEXT, PRIMARY KEY(channel,video));
     """)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        columns = {r["name"] for r in db.execute("PRAGMA table_info(episodes)")}
+        if "kind" not in columns:
+            db.execute("ALTER TABLE episodes ADD COLUMN kind TEXT DEFAULT 'videos'")
+        if "restricted" not in columns:
+            db.execute("ALTER TABLE episodes ADD COLUMN restricted INTEGER DEFAULT 0")
+            db.execute("UPDATE episodes SET restricted=1 WHERE failure='age restricted'")
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS deletions (channel INTEGER PRIMARY KEY, release INTEGER, erase INTEGER);
+        CREATE TABLE IF NOT EXISTS withdrawn (channel INTEGER, video TEXT, finish REAL,
+            PRIMARY KEY(channel, video));
+    """)
     downloads.initialize(db)
     return db
 
 
-def scan(db, source, now):
+def scan(db, source, now, url, tab):
     # Always revisit the head. Overlap older pages to tolerate moving positions.
-    last = db.execute("SELECT cursor FROM scans WHERE source=?", (source,)).fetchone()
+    last = db.execute("SELECT cursor FROM scans WHERE source=?", (url,)).fetchone()
     pos = last[0] if last else 1
     items = f"1:{PAGE}" if pos == 1 else f"1:10,{pos}:{pos + PAGE - 1}"
     result = subprocess.run(YTDLP + ["--flat-playlist", "--playlist-items", items,
-        "--extractor-args", "youtubetab:approximate_date", "-J", "--", source],
+        "--extractor-args", "youtubetab:approximate_date", "-J", "--", url],
         text=True, capture_output=True, check=True, timeout=120)
     data = json.loads(result.stdout)
     if not isinstance(data, dict):
@@ -62,29 +76,35 @@ def scan(db, source, now):
             video = item["id"]
             db.execute("""INSERT OR IGNORE INTO episodes(video,title,creator,published,duration)
                 VALUES(?,?,?,?,?)""", (video, item.get("title") or video,
-                item.get("channel") or data.get("channel"), item.get("timestamp"),
+                item.get("channel") or data.get("channel"), eligibility.published(item),
                 round(1000 * (item.get("duration") or 0))))
+            if (item.get("age_limit") or 0) >= 18:
+                db.execute("UPDATE episodes SET restricted=1 WHERE video=?", (video,))
+            kind = eligibility.kind(item, tab)
+            db.execute("""UPDATE episodes SET kind=? WHERE video=?
+                          AND (kind IN ('videos', 'live') OR ? <> 'videos')""", (kind, video, kind))
             db.execute("INSERT OR IGNORE INTO sources VALUES(?,?)", (source, video))
         full = len(entries) >= PAGE + (10 if pos > 1 else 0)
         cursor = pos + PAGE - 5 if full else 1
-        db.execute("INSERT OR REPLACE INTO scans VALUES(?,?,?)", (source, cursor, now))
+        db.execute("INSERT OR REPLACE INTO scans VALUES(?,?,?)", (url, cursor, now))
     print(f"Indexed {source}: {len(entries)} entries, next offset {cursor}", flush=True)
 
 
 def index(db, channels, now, force=False, *, failures=None, scan_hours=12):
     scanned_sources = set()
     for source in dict.fromkeys(s for c in channels for s in c["sources"]):
-        last = db.execute("SELECT checked FROM scans WHERE source=?", (source,)).fetchone()
         requested = db.execute("SELECT 1 FROM refresh_requests WHERE source=?", (source,)).fetchone()
-        if not force and not requested and last and now - last[0] < scan_hours * 3600:
-            continue
-        try:
-            scan(db, source, now)
-            scanned_sources.add(source)
-        except (subprocess.SubprocessError, OSError, ValueError, TypeError, OverflowError) as error:
-            if failures is not None:
-                failures.add(source)
-            print(f"Refresh failed for {source}: {error}. Keeping the catalogue.", flush=True)
+        for url, tab in eligibility.tabs(source, channels):
+            last = db.execute("SELECT checked FROM scans WHERE source=?", (url,)).fetchone()
+            if not force and not requested and last and now - last[0] < scan_hours * 3600:
+                continue
+            try:
+                scan(db, source, now, url, tab)
+                scanned_sources.add(source)
+            except (subprocess.SubprocessError, OSError, ValueError, TypeError, OverflowError) as error:
+                if failures is not None:
+                    failures.add(source)
+                print(f"Refresh failed for {url}: {error}. Keeping the catalogue.", flush=True)
         with db:
             db.execute("DELETE FROM refresh_requests WHERE source=?", (source,))
     return scanned_sources
@@ -119,12 +139,19 @@ def store(db, root, path, info, channel, room, *, claimed=False):
         db.execute("BEGIN IMMEDIATE")
         if claimed:
             downloads.check_active(db, video)
+        known = db.execute("SELECT * FROM episodes WHERE video=?", (video,)).fetchone()
+        known = dict(known) if known else {}
+        restricted = (info.get("age_limit") or 0) >= 18 or bool(known.get("restricted"))
+        kind = eligibility.kind(info, known.get("kind", "videos"))
+        published = eligibility.published(info)
+        title = info.get("title") or known.get("title") or video
+        creator = info.get("channel") or known.get("creator")
         path.replace(target)
         db.execute("""INSERT OR REPLACE INTO episodes
-          (video,title,creator,published,duration,description,file,bytes,added)
-          VALUES(?,?,?,?,?,?,?,?,?)""", (video, info.get("title") or video, info.get("channel"),
-          info.get("timestamp"), duration, (info.get("description") or "")[:600],
-          target.name, size, int(time.time())))
+          (video,title,creator,published,duration,description,file,bytes,added,kind,restricted)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (video, title, creator,
+          published if published is not None else known.get("published"), duration, (info.get("description") or "")[:600],
+          target.name, size, int(time.time()), kind, restricted))
         db.execute("INSERT OR IGNORE INTO pool VALUES(?,?)", (channel, video))
         downloads.transition(db, video, "completed", int(time.time()))
 
@@ -138,6 +165,8 @@ def fetch(db, root, channel, video, room, policy):
                f"bv*[height<={height}]+ba/b[height<={height}]")
     with (tempfile.TemporaryDirectory(dir=root, prefix=".youtv-transfer-") as scratch,
           youtube_session.download_options() as options):
+        if not options and db.execute("SELECT restricted FROM episodes WHERE video=?", (video,)).fetchone()[0]:
+            raise ValueError("age restricted")
         result = yield from downloads.transfer(db, video, Path(scratch), YTDLP + options + [
             "--progress", "--newline", "--progress-template",
             "download:youtv %(progress.downloaded_bytes)s %(progress.total_bytes)s "
@@ -145,7 +174,7 @@ def fetch(db, root, channel, video, room, policy):
             *throttle, "--merge-output-format", "mkv",
             "--max-filesize", str(room), "--no-simulate", "--print-to-file",
             # Full info JSON can include cookies. Only stage fields used by store.
-            "after_move:%(.{id,title,channel,timestamp,description,duration})j",
+            "after_move:%(.{id,title,channel,timestamp,upload_date,description,duration,age_limit,live_status,was_live,webpage_url})j",
             scratch + "/%(id)s.info.json", "-f",
             formats, "-o", scratch + "/%(id)s.%(ext)s",
             "--", "https://www.youtube.com/watch?v=" + video], .25 / slots)
@@ -158,7 +187,10 @@ def fetch(db, root, channel, video, room, policy):
                      if p.suffix in {".webm", ".mp4", ".mkv", ".mov"} and p.stem == video), None)
         if not path:
             raise ValueError("size limit or unavailable")
-        store(db, root, path, json.loads(path.with_suffix(".info.json").read_text()), channel, room, claimed=True)
+        info = json.loads(path.with_suffix(".info.json").read_text())
+        if not options and (info.get("age_limit") or 0) >= 18:
+            raise ValueError("age restricted")
+        store(db, root, path, info, channel, room, claimed=True)
 
 
 def members(db, channel):
@@ -193,6 +225,7 @@ def select_work(db, channel, now, *, fill=True, auto_retry=True):
             AND video NOT IN (SELECT video FROM downloads WHERE state IN ('paused','cancelled'))
             AND video NOT IN (SELECT video FROM pool WHERE channel=?)
             ORDER BY published DESC, video""", (source, now, auto_retry, number)).fetchall()
+        rows = [r for r in rows if eligibility.eligible(channel, source, r)]
         if rows:
             choices[source] = rows
     waiting = {row[0] for row in db.execute(
@@ -257,6 +290,8 @@ def attempt(db, root, number, key, maximum, policy, now):
                 downloads.check_active(db, key)
             except downloads.Stopped:
                 return
+            if reason == "age restricted":
+                db.execute("UPDATE episodes SET restricted=1 WHERE video=?", (key,))
             db.execute("UPDATE episodes SET retry=?, failure=? WHERE video=?",
                        (now + delay, reason, key))
             downloads.transition(db, key, "failed", now)
@@ -355,8 +390,10 @@ def wait_for_transfer(active):
 
 def playable(db, root, channel, protected=()):
     result = {}
-    allowed = {row[0] for source in channel["sources"] for row in db.execute(
-        "SELECT video FROM sources WHERE source=?", (source,))}
+    allowed = {row["video"] for source in channel["sources"] for row in db.execute(
+        """SELECT e.* FROM episodes e JOIN sources s USING(video) JOIN pool p USING(video)
+           WHERE source=? AND channel=?""", (source, channel["number"]))
+        if eligibility.eligible(channel, source, row)}
     for row in members(db, channel["number"]):
         if row["video"] not in allowed and row["video"] not in protected:
             continue

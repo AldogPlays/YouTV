@@ -11,6 +11,8 @@ from . import channels, onboarding, sources
 
 
 def dispatch(root, method, path, query, body):
+    if method == "POST" and path == "/api/channels/deletion":
+        return channels.deletion(root, body)
     if path == "/api/sources" and method == "POST":
         return sources.change(root, body)
     if path == "/api/channels":

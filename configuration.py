@@ -7,6 +7,7 @@ from pathlib import Path
 import tomllib
 
 import library
+import eligibility
 
 
 # The original checkout ships a real two-Channel lineup mounted by Compose.
@@ -48,7 +49,8 @@ def validate(channels):
     numbers = set()
     for index, channel in enumerate(channels, 1):
         if not isinstance(channel, dict) or channel.keys() - {
-            "number", "name", "enabled", "sources", "cache_gib", "height", "freshness"
+            "number", "name", "enabled", "sources", "cache_gib", "height", "freshness",
+            "filters", "allow_restricted"
         }:
             raise ValueError(f"Invalid settings at Channel entry {index}")
         if type(channel.get("enabled", True)) is not bool:
@@ -69,6 +71,7 @@ def validate(channels):
             raise ValueError(f"Channel {number} needs YouTube Creator or playlist URLs")
         if len(sources) != len(set(sources)):
             raise ValueError(f"Duplicate Source for Channel {number}")
+        eligibility.validate(channel)
         height = channel.get("height", 1080)
         if type(height) is not int or height not in (720, 1080):
             raise ValueError(f"Invalid height for Channel {number}")
@@ -82,6 +85,10 @@ def validate(channels):
 
 def _store(db, channels):
     validate(channels)
+    reserved = {r[0] for r in db.execute("SELECT channel FROM deletions")}
+    for channel in channels:
+        if channel["number"] in reserved:
+            raise ValueError("Channel number reserved for cleanup or retained data. Choose another number.")
     db.execute("INSERT OR REPLACE INTO configuration VALUES('channels', ?)",
                (json.dumps(channels, allow_nan=False),))
 
@@ -93,11 +100,11 @@ def load(root, legacy=Path("channels.toml")):
 
 
 @contextmanager
-def edit(root):
+def edit(root, *, with_db=False):
     """Validate and commit one read-modify-write operation on the lineup."""
     with _writer(root) as db:
         channels = _load(db, root, Path("channels.toml"))
-        yield channels
+        yield (channels, db) if with_db else channels
         _store(db, channels)
 
 
