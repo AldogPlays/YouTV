@@ -32,6 +32,17 @@ def normalize(value):
     raise ValueError(INVALID)
 
 
+def artwork(data):
+    thumbnails = data.get("thumbnails")
+    if isinstance(thumbnails, list):
+        for item in reversed(thumbnails):
+            url = item.get("url") if isinstance(item, dict) else None
+            if isinstance(url, str) and re.fullmatch(
+                    r"https://(?:i\.ytimg\.com|yt3\.(?:ggpht|googleusercontent)\.com)/\S+", url):
+                return url
+    return None
+
+
 def resolve(url):
     try:
         result = subprocess.run(library.YTDLP + [
@@ -49,11 +60,7 @@ def resolve(url):
         name = data.get("channel" if creator else "title")
         if not isinstance(name, str) or not name.strip():
             raise ValueError
-        thumbnails = data.get("thumbnails") or []
-        thumbnail = next((item["url"] for item in reversed(thumbnails)
-                          if isinstance(item, dict) and re.fullmatch(
-                              r"https://(?:i\.ytimg\.com|yt3\.(?:ggpht|googleusercontent)\.com)/\S+",
-                              item.get("url") or "")), None)
+        thumbnail = artwork(data)
         entries = data.get("entries") or []
         if not thumbnail and isinstance(entries, list) and entries and isinstance(entries[0], dict):
             video = entries[0].get("id")
