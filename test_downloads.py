@@ -10,7 +10,7 @@ import test_admin
 import youtv
 
 
-class Downloads(test_admin.AdminServer):
+class TransferFixture(test_admin.AdminServer):
     def setUp(self):
         super().setUp()
         self.cookie = self.request("/api/setup", self.password)[2].split(";")[0]
@@ -58,6 +58,8 @@ class Downloads(test_admin.AdminServer):
              patch("time.time", return_value=self.clock):
             youtv.generate(self.data, self.channels, offline=offline)
 
+
+class Downloads(TransferFixture):
     def test_shared_episode_downloaded_once_and_recorded_after_restart(self):
         self.generate()
         self.generate(offline=True)

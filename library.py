@@ -8,6 +8,8 @@ import tempfile
 import time
 from pathlib import Path
 import downloads
+import storage
+import preferences
 
 GIB = 1024**3
 YTDLP = ["yt-dlp", "--ignore-config", "--js-runtimes", "node", "--no-progress",
@@ -106,6 +108,7 @@ def store(db, root, path, info, channel, room):
     duration = inspect_video(path)
     if info.get("duration") and duration < info["duration"] * 1000 - 3000:
         raise ValueError("incomplete download")
+    storage.check_promotion(db, root, size)
     target = root / "media" / path.name
     target.parent.mkdir(exist_ok=True)
     path.replace(target)
@@ -206,7 +209,9 @@ def plan(db, root, channels, now, scanned_sources):
 
 def refresh(db, root, channel, protected, now, picks=None):
     number = channel["number"]
-    limit = int(channel.get("cache_gib", 10) * GIB)
+    values = preferences.load(root)
+    limit = int(channel.get("cache_gib", values["cache_gib"]) * GIB)
+    global_limit = int(values["global_gib"] * GIB)
     current = members(db, number)
     room = limit - sum(r["bytes"] for r in current)
     if picks is None:
@@ -219,7 +224,7 @@ def refresh(db, root, channel, protected, now, picks=None):
             continue
         key = row["video"]
         reusable = intact_media(root, row)
-        needed = row["bytes"] if reusable else max(row["bytes"] or 0, min(GIB, limit // 4))
+        needed = row["bytes"] if reusable else storage.required(row, limit, global_limit)
         if needed > limit:
             continue
         while room < needed and current:
@@ -236,9 +241,15 @@ def refresh(db, root, channel, protected, now, picks=None):
                 with db:
                     db.execute("INSERT INTO pool VALUES(?,?)", (number, key))
             else:
+                maximum, reason = storage.capacity(db, root, number, limit, row)
+                if reason:
+                    print(f"Channel {number}: deferring {key}. {reason}", flush=True)
+                    continue
                 downloads.transition(db, key, "active", now)
-                fetch(db, root, number, key, room)
+                fetch(db, root, number, key, maximum)
             room -= db.execute("SELECT bytes FROM episodes WHERE video=?", (key,)).fetchone()[0]
+        except storage.Deferred:
+            downloads.transition(db, key, "pending", now)
         except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, OverflowError) as error:
             safe = {"age restricted", "sign-in required", "download failed", "unexpected video ID",
                     "cache limit", "size limit or unavailable", "incomplete download",
