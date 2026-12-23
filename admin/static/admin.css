@@ -53,3 +53,10 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
     nav svg { width: 15px; height: 15px }
     main { padding: 16px 12px }
 }
+.availability > div { display: grid; grid-template-columns: 1fr 7em 2fr; gap: 10px; padding: 10px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.availability span { color: var(--accent) }
+.availability span:last-child { color: var(--muted) }
+@media (max-width: 600px) {
+    .availability > div { grid-template-columns: 1fr auto }
+    .availability span:last-child { grid-column: 1 / -1 }
+}
