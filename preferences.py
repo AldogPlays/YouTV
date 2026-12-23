@@ -2,7 +2,7 @@
 import shutil
 import configuration
 
-from library import GIB
+import library
 
 
 def _preset(limit, budget, transfers, speed):
@@ -20,7 +20,7 @@ PRESETS = {
 def volume(root, values):
     free = shutil.disk_usage(root).free
     warning = ""
-    if (values["global_gib"] + values["reserve_gib"]) * GIB > free:
+    if (values["global_gib"] + values["reserve_gib"]) * library.GIB > free:
         warning = "The limit and reserve exceed available space. Downloads may pause early."
     return dict(location=str(root.resolve()), free_bytes=free, warning=warning)
 

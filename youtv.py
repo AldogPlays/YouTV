@@ -16,6 +16,7 @@ import configuration
 import downloads
 import library
 import timeline
+import storage
 
 
 def generate(root, channels, fetch=False, *, offline=False):
@@ -29,6 +30,7 @@ def _generate(root, channels, fetch, *, offline):
         now = int(time.time())
         failures = set()
         scanned_sources = set() if offline else library.index(db, channels, now, fetch, failures=failures)
+        retiring = storage.cleanup(db, root, channels, now)
         work = {} if offline else library.plan(db, root, channels, now, scanned_sources)
         statuses = {}
         pools = {}
@@ -48,6 +50,9 @@ def _generate(root, channels, fetch, *, offline):
             if n not in pools:
                 continue
             videos = pools[n]
+            for video in retiring.get(n, ()):
+                if video in videos:
+                    videos[video]["retiring"] = True
             statuses[n] = availability.describe(
                 channel, len(videos), refresh_failed=bool(failures.intersection(channel["sources"])))
             if not videos:

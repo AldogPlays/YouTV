@@ -91,3 +91,28 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 #application { font-size: 13px; margin: -10px 0 16px }
 #application[data-state=failed] { color: #ff9f95 }
 #application[data-state=pending], #application[data-state=saved] { color: var(--accent) }
+
+.channel-split { display: grid; grid-template-columns: minmax(210px, 28%) minmax(0, 1fr); gap: 16px; align-items: start; overflow-wrap: anywhere }
+.channel-split > section { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); min-width: 0 }
+.channel-split .add { margin: 12px; width: calc(100% - 24px) }
+.channel-split .choices { max-height: 64vh; overflow: auto }
+.choices button { width: 100%; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; padding: 12px; border-radius: 0; border-top: 1px solid var(--line); background: transparent; color: inherit }
+.choices button:hover, .choices [aria-pressed=true] { background: #203948 }
+.choices [aria-pressed=true] { box-shadow: inset 3px 0 var(--accent) }
+.choices small { color: var(--muted); font-weight: 400 }
+.choices [data-state=on-air] { color: #80d9b6 }
+.choices [data-state=failed] { color: #ff9f95 }
+.channel-mark { grid-row: span 2; align-self: center; display: grid; place-items: center; background: #2f4a5c; color: #9de7ff; font-size: 14px; width: 38px; height: 38px; border-radius: 5px }
+.channel-split > section:last-child { padding: 16px }
+.channel-split h2, .channel-split h3 { font-size: 17px; margin: 0; display: flex; align-items: center; gap: 10px; min-width: 0 }
+.channel-split h3 { font-size: 15px; margin-bottom: 12px }
+.channel-split header, .channel-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between }
+.channel-split form label { display: block; margin: 14px 0 }
+.channel-split form input { display: block; width: 100%; margin-top: 4px }
+.channel-split input:read-only { color: var(--muted) }
+.channel-split [role=status] { color: var(--accent) }
+.channel-split section section { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px }
+@media (max-width: 850px) {
+    .channel-split { grid-template-columns: minmax(0, 1fr) }
+    .channel-split .choices { max-height: 26vh }
+}

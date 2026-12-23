@@ -1,14 +1,20 @@
 """Authenticated resource handlers. Return JSON values, raise ValueError for bad input."""
 from contextlib import closing
 import downloads
+import storage
 import library
 import availability
 import configuration
 import youtube_session
-from . import onboarding
+from . import channels, onboarding
 
 
 def dispatch(root, method, path, query, body):
+    if path == "/api/channels":
+        if method == "POST":
+            channels.change(root, body)
+        return channels.listing(root)
+
     if path == "/api/youtube":
         return youtube_session.status() if method == "GET" else youtube_session.change(body)
     if method == "GET" and path == "/api/application":
@@ -21,6 +27,9 @@ def dispatch(root, method, path, query, body):
         return onboarding.review(root, body)
     if method == "GET" and path == "/api/availability":
         return availability.read(root, configuration.load(root))
+    if method == "GET" and path == "/api/storage":
+        with closing(library.connect(root)) as db:
+            return storage.report(db, root, configuration.load(root))
     if path == "/api/downloads" and method in ("GET", "POST"):
         sources = dict.fromkeys(s for c in configuration.load(root) if c.get("enabled", True)
                                 for s in c["sources"])
