@@ -1,3 +1,4 @@
+import {notifications} from "./notifications.js";
 import {api} from './api.js';
 
 const date = epoch => new Date(epoch * 1000).toLocaleString();
@@ -107,6 +108,7 @@ export async function dashboard(view) {
     message.setAttribute('role', 'alert');
     const content = node('div');
     view.append(message, content);
+    notifications(view);
     async function refresh() {
         if (!view.isConnected) return;
         try {

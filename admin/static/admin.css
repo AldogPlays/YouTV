@@ -160,3 +160,4 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 .branding textarea { display: block; width: 100%; resize: vertical; margin-top: 4px }
 .branding .channel-actions { justify-content: flex-start }
 .branding .channel-mark { width: 64px; height: 64px }
+.dashboard summary { color: var(--accent); cursor: pointer; font-weight: 600; margin-bottom: 12px }
