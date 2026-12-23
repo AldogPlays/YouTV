@@ -86,3 +86,46 @@ class WebAdministration(unittest.TestCase):
         self.assertIn("Sign in", self.request("/")[1])
         for path in ("/channels.m3u", "/xmltv.xml", "/private/key.pem", "/../administrator"):
             self.assertEqual(self.request(path, cookie=cookie)[0], 404)
+
+    def test_saved_lineup_is_distinct_from_published_guide(self):
+        import configuration
+        import youtv
+
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        root = self.root / "data"
+        configuration.save(root, [])
+
+        def state():
+            code, data, _ = self.request("/api/application", cookie=cookie)
+            self.assertEqual(code, 200)
+            return json.loads(data)["state"]
+
+        self.assertEqual(state(), "saved")
+        youtv.generate(root, [], offline=True)
+        self.assertEqual(state(), "applied")
+        configuration.save(root, [dict(number=101, name="One", sources=[])])
+        self.assertEqual(state(), "saved")
+        with self.assertRaises(ValueError):
+            configuration.save(root, [dict(number=0, name="Invalid", sources=[])])
+        self.assertEqual(state(), "saved")
+
+    def test_unreachable_broadcaster_retains_last_publication(self):
+        import configuration
+        import youtv
+        import socket
+
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        root = self.root / "data"
+        configuration.save(root, [])
+        youtv.generate(root, [], offline=True)
+        import broadcast
+        broadcast.publish_lineup(root, [(dict(number=101, name="First"), {}, [])])
+        original = (root / "current/lineup.json").read_text()
+        with socket.socket() as closed:
+            closed.bind(("127.0.0.1", 0))
+            address = f"127.0.0.1:{closed.getsockname()[1]}"
+            with patch.dict(os.environ, YOUTV_BROADCASTER=address), self.assertRaises(OSError):
+                youtv.generate(root, [], offline=True)
+        self.assertEqual((root / "current/lineup.json").read_text(), original)
+        self.assertEqual(json.loads(self.request("/api/application", cookie=cookie)[1])["state"],
+                         "failed")

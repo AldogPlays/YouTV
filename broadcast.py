@@ -1,6 +1,8 @@
 """Publish a complete generation of guide, channel definitions and playout."""
 from datetime import datetime
 import json
+import http.client
+from contextlib import closing
 import os
 import shutil
 import xml.etree.ElementTree as ET
@@ -76,7 +78,22 @@ def publish_lineup(root, plans):
              output=dict(folder=os.getenv("YOUTV_HLS", "/tmp")), xmltv=dict(folder=str(root.absolute() / "current/xmltv")))
     for c in lineup:
         ET.parse(slot / "xmltv" / (c["tvg_id"] + ".xml"))
+    address = os.getenv("YOUTV_BROADCASTER")
+    if address:
+        notify(address, "/prepare/" + slot.name)
     link = root / ".next"
     link.unlink(missing_ok=True)
     link.symlink_to(slot.name, target_is_directory=True)
     link.replace(current)
+    if address:
+        notify(address, "/commit")
+
+
+def notify(address, path):
+    with closing(http.client.HTTPConnection(address, timeout=20)) as client:
+        try:
+            client.request("POST", path)
+            if client.getresponse().status != 204:
+                raise OSError("Broadcaster rejected the staged lineup")
+        except http.client.HTTPException as exc:
+            raise OSError("Broadcaster unavailable") from exc

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import time
 
+import application
 import broadcast
 import configuration
 import library
@@ -14,6 +15,11 @@ import timeline
 
 
 def generate(root, channels, fetch=False, *, offline=False):
+    with application.applying(root, channels):
+        return _generate(root, channels, fetch, offline=offline)
+
+
+def _generate(root, channels, fetch, *, offline):
     with closing(library.connect(root)) as db:
         now = int(time.time())
         scanned_sources = set() if offline else library.index(db, channels, now, fetch)
