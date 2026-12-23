@@ -1,10 +1,13 @@
 """Browse the shared Catalogue independently of Media pool membership."""
 from contextlib import closing
+from datetime import datetime
 import json
+import time
 import sqlite3
 
 import configuration
 import library
+import timeline
 
 
 def listing(root, query):
@@ -28,22 +31,28 @@ def listing(root, query):
     results = []
     with closing(library.connect(root)) as db:
         sources = [r[0] for r in db.execute("SELECT DISTINCT source FROM sources ORDER BY source")]
-        rows = db.execute("""SELECT e.video, title, creator, file, bytes, failure,
-            json_group_array(source) AS urls FROM episodes e LEFT JOIN sources USING(video)
-            GROUP BY e.video ORDER BY published DESC, e.video""")
+        # A configuration restore can precede the first Source scan.
+        rows = db.execute("""WITH videos AS (
+                SELECT video FROM episodes UNION SELECT value AS video FROM json_each(?)
+            ) SELECT v.video, e.title, creator, file, bytes, failure, e.video IS NULL AS missing,
+                json_group_array(source) AS urls
+            FROM videos v LEFT JOIN episodes e USING(video) LEFT JOIN sources USING(video)
+            GROUP BY v.video ORDER BY published DESC, v.video""", (json.dumps(list(exclusions)),))
         for row in rows:
             if needle and not any(needle in (row[key] or "").casefold() for key in ("title", "creator")):
                 continue
+            excluded = exclusions.get(row["video"], [])
             urls = json.loads(row["urls"])
             if selected:
                 urls = [url for url in urls if url in selected["sources"]]
-                if not urls:
+                if not urls and selected["number"] not in excluded:
                     continue
             if source and source not in urls:
                 continue
             stored = library.intact_media(root, row)
             status = "stored" if stored else "failed" if row["failure"] else "indexed"
-            excluded = exclusions.get(row["video"], [])
+            if row["missing"]:
+                status = "unindexed"
             if state == "excluded":
                 if not excluded or (selected and None not in excluded and selected["number"] not in excluded):
                     continue
@@ -52,12 +61,13 @@ def listing(root, query):
             if offset:
                 offset -= 1
                 continue
-            results.append(dict(video=row["video"], title=row["title"], creator=row["creator"],
+            results.append(dict(video=row["video"], title=row["title"] or row["video"],
+                                creator=row["creator"],
                                 bytes=row["bytes"] if stored else 0, status=status, excluded=excluded,
                                 failure=row["failure"]))
             if len(results) > library.PAGE:
                 break
-    return dict(episodes=results[:library.PAGE], more=len(results) > library.PAGE,
+    return dict(page_size=library.PAGE, episodes=results[:library.PAGE], more=len(results) > library.PAGE,
                 channels=[dict(number=c["number"], name=c["name"]) for c in channels], sources=sources)
 
 
@@ -90,11 +100,17 @@ def change(root, body):
 
 
 def history(root, video):
+    now = time.time()
     airings = []
     for path in sorted(root.glob("[0-9]*/history.sqlite3")):
         if not path.parent.name.isdecimal():
             continue
         with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
-            for start, finish in db.execute("SELECT start, finish FROM airings WHERE video=?", (video,)):
-                airings.append(dict(channel=int(path.parent.name), start=start, finish=finish))
+            starts = dict(db.execute("SELECT start, finish FROM airings WHERE video=?", (video,)))
+        # Started since the last scheduler pass, already on the published guide.
+        number = int(path.parent.name)
+        for row in timeline.previous(root, number):
+            if row["video"] == video and datetime.fromisoformat(row["start"]).timestamp() <= now:
+                starts[row["start"]] = row["finish"]
+        airings.extend(dict(channel=number, start=start, finish=end) for start, end in starts.items())
     return dict(airings=sorted(airings, key=lambda a: a["start"], reverse=True))

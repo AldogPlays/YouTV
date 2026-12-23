@@ -12,7 +12,7 @@ class Catalogue(TransferFixture):
         self.assertEqual(status, 200, body)
         return json.loads(body)["episodes"]
 
-    def test_filter_by_creator_title_assignment_and_availability(self):
+    def test_filter_by_title_assignment_and_availability(self):
         self.channels[0]["sources"].append("https://www.youtube.com/@extra")
         configuration.save(self.data, self.channels)
         self.channels[0]["filters"] = {self.channels[0]["sources"][1]: {"videos": False}}
@@ -66,3 +66,36 @@ class Catalogue(TransferFixture):
         history = json.loads(data)["airings"]
         self.assertEqual([a["channel"] for a in history], [101, 102, 101, 102])
         self.assertEqual(history[0]["start"], history[-1]["finish"])
+
+    def test_restored_exclusions_are_browsable_before_indexing_and_stop_transfers(self):
+        self.channels[0]["excluded"] = ["ABCDEFGHIJK"]
+        configuration.save(self.data, self.channels)
+        configuration.settings(self.data, "exclusions", {"videos": ["ABCDEFGHIJK"]})
+        episode, = self.browse(availability="excluded")
+        self.assertEqual(episode["excluded"], [None, 101])
+        self.generate()
+        self.assertFalse(self.transfers)
+        self.assertEqual(self.browse(availability="indexed")[0]["title"], "A shared Episode")
+
+    def test_history_includes_starts_since_last_guide_extension(self):
+        from unittest.mock import patch
+        self.generate()
+        with patch("time.time", return_value=self.clock + 3601):
+            _, data, _ = self.request("/api/library?video=ABCDEFGHIJK", cookie=self.cookie)
+        self.assertEqual(len(json.loads(data)["airings"]), 4)
+
+    def test_failed_episode_found_by_creator(self):
+        self.duration = "12"
+        downloader = self.downloader
+
+        def feed(args, **kwargs):
+            result = downloader(args, **kwargs)
+            if "--flat-playlist" in args:
+                result.stdout = json.dumps(dict(json.loads(result.stdout), channel="Travel Shows"))
+            return result
+
+        self.downloader = feed
+        self.generate()
+        failed, = self.browse(q="travel", availability="failed")
+        self.assertEqual(failed["failure"], "incomplete download")
+        self.assertEqual(self.browse(q="travel", availability="stored"), [])
