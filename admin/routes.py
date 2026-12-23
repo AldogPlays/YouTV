@@ -7,10 +7,12 @@ import library
 import availability
 import configuration
 import youtube_session
-from . import channels, discovery, onboarding, sources
+from . import channels, discovery, health, onboarding, sources
 
 
 def dispatch(root, method, path, query, body):
+    if path == "/api/health" and method == "GET":
+        return health.status(root)
     if path == "/api/discovery" and method == "POST":
         return discovery.listing(body)
     if method == "POST" and path == "/api/channels/deletion":

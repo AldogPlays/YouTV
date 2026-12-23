@@ -68,7 +68,7 @@ class Eligibility(TransferFixture):
         cookies = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2000000000\tSID\tsynthetic\n"
         with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, '{"id":"WL"}')):
             self.assertEqual(self.request("/api/youtube", dict(action="upload", cookies=cookies), self.cookie)[0], 200)
-        self.clock += 31 * 86400
+        self.clock += 1
         self.channels[1]["allow_restricted"] = False
         self.generate()
         self.assertEqual(len(self.transfers), 1)

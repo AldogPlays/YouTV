@@ -174,8 +174,9 @@ def activity(db, sources=(), *, scan_hours=12, auto_retry=True):
     checked = dict(db.execute("SELECT source, checked FROM scans"))
     requested = {r[0] for r in db.execute("SELECT source FROM refresh_requests")}
     for source in sources:
+        indexed = db.execute("SELECT count(*) FROM sources WHERE source=?", (source,)).fetchone()[0]
         last = checked.get(source)
-        result["sources"].append(dict(source=source, last=last, requested=source in requested,
+        result["sources"].append(dict(source=source, indexed=indexed, last=last, requested=source in requested,
             next=last + scan_hours * 3600 if last is not None else None))
     for row in db.execute("""SELECT d.*, e.title, e.retry, e.failure FROM downloads d JOIN episodes e USING(video)
                               ORDER BY (d.state='pending' AND d.priority) DESC, d.updated DESC, d.id DESC"""):
