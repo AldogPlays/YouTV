@@ -113,3 +113,9 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
     .channel-split { grid-template-columns: minmax(0, 1fr) }
     .channel-split .choices { max-height: 26vh }
 }
+
+.sources .channel-actions { padding: 8px 0 }
+.sources .channel-actions span, .sources .channel-actions strong { flex: 1; min-width: 100px }
+.sources img { width: 64px; height: 48px; object-fit: cover; border-radius: 4px }
+.sources form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin: 14px 0 }
+.channel-split .sources form label { margin: 0; flex: 1; min-width: min(100%, 230px) }

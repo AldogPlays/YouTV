@@ -1,4 +1,5 @@
 import {api} from './api.js';
+import {sources} from "./sources.js";
 
 const endpoint = '/api/channels';
 const states = {empty: 'Empty', preparing: 'Preparing', 'on-air': 'On air', disabled: 'Disabled', failed: 'Failed'};
@@ -13,15 +14,6 @@ function identity(element, channel) {
     element.append(mark, title);
 }
 
-function sources(section, channel) {
-    section.innerHTML = '<h3>Sources</h3>';
-    for (const source of channel.sources) {
-        const item = document.createElement('p');
-        item.textContent = source;
-        section.append(item);
-    }
-    if (!channel.sources.length) section.append('No Sources assigned.');
-}
 
 const sections = [sources];
 

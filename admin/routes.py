@@ -5,10 +5,12 @@ import library
 import availability
 import configuration
 import youtube_session
-from . import channels, onboarding
+from . import channels, onboarding, sources
 
 
 def dispatch(root, method, path, query, body):
+    if path == "/api/sources" and method == "POST":
+        return sources.change(root, body)
     if path == "/api/channels":
         if method == "POST":
             channels.change(root, body)

@@ -257,12 +257,12 @@ def refresh(db, root, channel, protected, now, picks=None):
                 downloads.transition(db, key, "failed", now)
 
 
-def playable(db, root, channel):
+def playable(db, root, channel, protected=()):
     result = {}
     allowed = {row[0] for source in channel["sources"] for row in db.execute(
         "SELECT video FROM sources WHERE source=?", (source,))}
     for row in members(db, channel["number"]):
-        if row["video"] not in allowed:
+        if row["video"] not in allowed and row["video"] not in protected:
             continue
         if not intact_media(root, row):
             with db:
@@ -271,7 +271,7 @@ def playable(db, root, channel):
             continue
         video = row["video"]
         path = root / "media" / row["file"]
-        result[video] = dict(row, path=str(path.absolute()),
+        result[video] = dict(row, path=str(path.absolute()), published_only=video not in allowed,
                              url=f"https://www.youtube.com/watch?v={video}",
                              thumbnail=f"https://i.ytimg.com/vi/{video}/maxresdefault.jpg")
     # Stop extending the oldest file near capacity. Honour all published
@@ -287,10 +287,10 @@ def playable(db, root, channel):
 
 
 def prepare_pool(db, root, channel, protected, now, scanned_sources, *, offline, picks=None):
-    videos = playable(db, root, channel)
+    videos = playable(db, root, channel, protected)
     if not offline and (picks or not videos or scanned_sources.intersection(channel["sources"])):
         refresh(db, root, channel, protected, now, picks or None)
-        videos = playable(db, root, channel)
+        videos = playable(db, root, channel, protected)
     return videos
 
 

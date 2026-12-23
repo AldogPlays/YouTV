@@ -32,8 +32,9 @@ def schedule(videos, previous, now, boost):
             break
         rows.append(row)
         cursor = end
-    active = [v for v in videos if not videos[v].get("retiring")] or list(videos)
-    while cursor < now + DAY:
+    eligible = [v for v in videos if not videos[v].get("published_only")]
+    active = [v for v in eligible if not videos[v].get("retiring")] or eligible
+    while active and cursor < now + DAY:
         recent = [r["video"] for r in rows[-3:]] if rows else [last]
         options = [v for v in active if v not in recent]
         while not options and recent:
