@@ -262,7 +262,7 @@ def select_work(db, channel, now, *, fill=True, auto_retry=True, deficit=0):
 
 
 def unique_ms(pool):
-    return sum(r["duration"] for r in pool.values() if not r["published_only"])
+    return sum(r["duration"] for r in pool.values() if not r.get("published_only"))
 
 
 def population(db, root, channels):
