@@ -8,6 +8,9 @@ import subprocess
 import tempfile
 from threading import Lock
 import time
+import uuid
+
+import downloads
 
 
 _lock = Lock()
@@ -94,13 +97,35 @@ def change(body):
         if not renewed and action == "upload":
             raise ValueError("YouTube could not verify this session. Check your cookies.txt file.")
         _save(cookies, renewed, int(time.time()))
+        if renewed:
+            downloads.wake.set()
         return status()
 
 
 def _save(cookies, renewed, now):
     record = {"state": "connected" if renewed else "expired",
               "checked": now, "cookies": renewed or cookies}
+    if renewed:
+        record["recovery"] = uuid.uuid4().hex
     _write(record)
+
+
+def recovery():
+    record = _read()
+    if record["state"] == "connected":
+        return record.get("recovery")
+
+
+def acknowledge(generation):
+    # Only consume the validation whose queue changes have committed.
+    with _lock:
+        record = _read()
+        if record.get("recovery") == generation:
+            del record["recovery"]
+            try:
+                _write(record)
+            except OSError:
+                print("Could not acknowledge YouTube validation. Check private storage.", flush=True)
 
 
 def _retry(record, now):
