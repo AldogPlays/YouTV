@@ -13,6 +13,7 @@ import application
 import availability
 import broadcast
 import configuration
+import deletion
 import library
 import timeline
 import storage
@@ -63,9 +64,11 @@ def _generate(root, channels, fetch, *, offline):
                 continue
             plans.append((channel, videos, rows))
             print(f'{channel["name"]}: {len(videos)} videos ready', flush=True)
-        if offline and not plans and (root / "current").exists():
+        if offline and not plans and any((root / "current" / str(c["number"])).exists() for c in channels):
             raise RuntimeError("No playable media. Retaining previous guide.")
+        withdrawn = deletion.withdraw(db, root, {c["number"] for c in channels}, clock)
         broadcast.publish_lineup(root, plans, statuses=statuses)
+        deletion.cleanup(db, root, withdrawn)
         for channel, _, rows in plans:
             timeline.remember(root / str(channel["number"]), rows[:1], clock)
         return statuses

@@ -1,3 +1,4 @@
+import {deletion} from './deletion.js';
 import {api} from './api.js';
 
 const endpoint = '/api/channels';
@@ -23,7 +24,7 @@ function sources(section, channel) {
     if (!channel.sources.length) section.append('No Sources assigned.');
 }
 
-const sections = [sources];
+const sections = [sources, deletion];
 
 export async function channels(view) {
     let lineup = await api(endpoint);

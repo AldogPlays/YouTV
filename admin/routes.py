@@ -10,6 +10,8 @@ from . import channels, onboarding
 
 
 def dispatch(root, method, path, query, body):
+    if method == "POST" and path == "/api/channels/deletion":
+        return channels.deletion(root, body)
     if path == "/api/channels":
         if method == "POST":
             channels.change(root, body)

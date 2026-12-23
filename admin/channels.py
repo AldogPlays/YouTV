@@ -1,4 +1,7 @@
 """Manage Channel identity separately from its programming and Sources."""
+import application
+import library
+import storage
 import availability
 import configuration
 
@@ -31,3 +34,32 @@ def change(root, body):
         if channel is None:
             raise ValueError("Channel no longer exists.")
         channel.update(changes)
+
+
+def deletion(root, body):
+    number = body.get("number")
+    release = body.get("release", True)
+    erase = body.get("erase", False)
+    if (type(number) is not int or body.keys() - {"number", "confirm", "release", "erase"}
+            or type(release) is not bool or type(erase) is not bool):
+        raise ValueError("Invalid deletion request.")
+    with configuration.edit(root, with_db=True) as (channels, db):
+        channel = next((c for c in channels if c["number"] == number), None)
+        if channel is None:
+            raise ValueError("Channel no longer exists.")
+        members = library.members(db, number)
+        owners = storage.ownership(db)
+        exclusive = sum(row["bytes"] for row in members if len(owners[row["video"]]) == 1)
+        # A replacement can have identical settings and media at this number.
+        epoch = db.execute("SELECT value FROM configuration WHERE key='deletion_epoch'").fetchone()
+        files = [(r["video"], r["bytes"], sorted(owners[r["video"]])) for r in members]
+        token = application.revision([epoch[0] if epoch else None, channel, files])
+        if body.keys() == {"number"}:
+            return dict(name=channel["name"], sources=len(channel["sources"]), episodes=len(members),
+                        exclusive_bytes=exclusive, token=token)
+        if body.get("confirm") != token:
+            raise ValueError("Review the current Channel before confirming deletion.")
+        db.execute("INSERT INTO deletions VALUES (?, ?, ?)", (number, release, erase))
+        db.execute("INSERT OR REPLACE INTO configuration VALUES ('deletion_epoch', hex(randomblob(16)))")
+        channels.remove(channel)
+        return {"deleted": number}

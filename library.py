@@ -35,6 +35,11 @@ def connect(root):
         CREATE TABLE IF NOT EXISTS pool (
             channel INTEGER, video TEXT, PRIMARY KEY(channel,video));
     """)
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS deletions (channel INTEGER PRIMARY KEY, release INTEGER, erase INTEGER);
+        CREATE TABLE IF NOT EXISTS withdrawn (channel INTEGER, video TEXT, finish REAL,
+            PRIMARY KEY(channel, video));
+    """)
     db.executescript(downloads.SCHEMA)
     return db
 

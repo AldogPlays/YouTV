@@ -113,3 +113,8 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
     .channel-split { grid-template-columns: minmax(0, 1fr) }
     .channel-split .choices { max-height: 26vh }
 }
+
+.deletion label { display: block; margin: 8px 0 }
+.deletion button.secondary { color: #ffafa6 }
+.deletion .channel-actions button.secondary { color: var(--muted) }
+.deletion button:not(.secondary) { background: #ff9f95; color: #300c09 }
