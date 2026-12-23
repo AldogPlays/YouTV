@@ -20,7 +20,7 @@ def review(root, body=None):
         changes = {**changes, "step": step}
     saved = configuration.settings(root, "preferences", changes)
     step = saved.pop("step", "storage")
-    values = preferences.PRESETS["Conservative"] | saved
+    values = {k: saved.get(k, v) for k, v in preferences.PRESETS["Conservative"].items()}
     readiness = availability.read(root, channels)
     if step == "channels" and any(row["state"] == "on-air" for row in readiness):
         step = "jellyfin"

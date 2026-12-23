@@ -46,7 +46,7 @@ function jobRow(job, update) {
     const detail = element('div', new Date(job.updated * 1000).toLocaleString());
     if (job.state === 'failed') {
         state.append(element('small', job.failure));
-        detail.textContent = 'Retry ' + new Date(job.retry * 1000).toLocaleString();
+        detail.textContent = job.retry ? 'Retry ' + new Date(job.retry * 1000).toLocaleString() : 'Manual retry';
     }
     if (job.retries) detail.append(element('small', 'Retries · ' + job.retries));
     if (job.priority) episode.append(element('small', 'High priority'));

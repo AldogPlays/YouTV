@@ -45,13 +45,15 @@ A rejected migration leaves the existing data intact. Correct the reported confl
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| height | 1080 | Broadcast at 1080p or 720p. The shared library downloads up to 1080p. |
+| height | 1080 | Broadcast at 1080p or 720p. The shared library defaults to downloads up to 1080p. |
 | freshness | 2 | New uploads start at this multiplier. The extra weight halves each week. Set to 1 for uniform weights. |
 | cache_gib | 10 | Maximum retained video bytes per channel in GiB. Leave additional disk space for metadata and temporary download and merge files. |
 
 Background transfers are limited to 5 MiB/s. Separate audio and video tracks merge into Matroska to avoid a second pass over large MP4 files.
 
-Every 12 hours the scheduler checks public uploads and advances through older entries, using overlapping pages of 50. A first run starts with one candidate per source. Subsequent refreshes try one recent and one older video per channel. Indexing an entry does not establish that it can be played. Dates may be approximate until download. Private, age-restricted, members-only or region-blocked uploads may be absent or fail. The downloader runs signed out. Failed candidates get a retry delay.
+By default, every 12 hours the scheduler checks public uploads and advances through older entries, using overlapping pages of 50. A first run starts with one candidate per source. Subsequent refreshes try one recent and one older video per channel. Indexing an entry does not establish that it can be played. Dates may be approximate until download. Private, age-restricted, members-only or region-blocked uploads may be absent or fail. The downloader can run signed out. Failed candidates normally retry after a day, or after 30 days for age restrictions.
+
+Under Settings → Downloads, choose the Source interval, retry policy and download quality independently of broadcast targets. An optional UTC window controls when transfers can start, including across midnight. Active transfers finish normally. The total MiB/s limit is split equally among configured transfer slots, so idle slots leave bandwidth unused. Set it to zero for unlimited speed.
 
 Each video ID has a single entry in catalogue.sqlite3 and at most one retained file in media/. A shared file counts in full toward each channel using it. Near capacity, older files stop getting new airings. Current and published programmes stay protected until their slots expire. Media leaves disk only when the last channel releases it. Reducing a budget below protected usage takes time to drain. The catalogue outlives the files.
 

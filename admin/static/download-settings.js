@@ -1,0 +1,58 @@
+import {api} from './api.js';
+
+export async function downloadSettings(panel) {
+    const path = '/api/download-settings';
+    panel.innerHTML = `<form hidden>
+        <div class="fields">
+            <label>Concurrent transfers<input name="concurrency" type="number" min="1" max="32" required></label>
+            <label>Total MiB/s (0 for unlimited)<input name="bandwidth_mib" type="number" min="0" max="1000000" step="any" required></label>
+            <label>Maximum quality<select name="quality">
+                <option value="480">480p</option><option value="720">720p</option>
+                <option value="1080">1080p</option><option value="1440">1440p</option>
+                <option value="2160">2160p</option>
+            </select></label>
+            <label>Refresh Sources every (hours)<input name="scan_hours" type="number" min="1" max="168" required></label>
+            <label>Retry failed downloads<select name="auto_retry">
+                <option value="true">Automatically</option><option value="false">Manually</option>
+            </select></label>
+        </div>
+        <p>Bandwidth is split evenly among configured slots. Download quality is independent of broadcast targets. Compatible streams can pass through at their original resolution.</p>
+        <div class="fields">
+            <label>Start (UTC)<input name="window_start" type="time"></label>
+            <label>End (UTC)<input name="window_end" type="time"></label>
+        </div>
+        <p>Leave both times blank for all-day downloads. Windows can cross midnight. Active transfers can finish after the window closes.</p>
+        <button>Save download settings</button>
+    </form><p role="status"></p><div role="alert"></div>`;
+    const form = panel.querySelector('form');
+    const status = panel.querySelector('[role=status]');
+    const error = panel.querySelector('[role=alert]');
+    const button = form.querySelector('button');
+    try {
+        const values = await api(path);
+        for (const [key, value] of Object.entries(values)) form.elements[key].value = value;
+        form.hidden = false;
+    } catch (err) {
+        error.textContent = err.message;
+        return;
+    }
+    form.oninput = () => { status.textContent = ''; };
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const body = Object.fromEntries(new FormData(form));
+        for (const key of ['concurrency', 'bandwidth_mib', 'quality', 'scan_hours']) body[key] = Number(body[key]);
+        body.auto_retry = body.auto_retry === 'true';
+        button.disabled = true;
+        error.textContent = '';
+        status.textContent = 'Saving…';
+        try {
+            await api(path, body);
+            status.textContent = 'Download settings saved. Changes apply on the next scheduler cycle.';
+        } catch (err) {
+            error.textContent = err.message;
+            status.textContent = '';
+        } finally {
+            button.disabled = false;
+        }
+    };
+}
