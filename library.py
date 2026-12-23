@@ -90,13 +90,13 @@ def scan(db, source, now, url, tab):
     print(f"Indexed {source}: {len(entries)} entries, next offset {cursor}", flush=True)
 
 
-def index(db, channels, now, force=False, *, failures=None):
+def index(db, channels, now, force=False, *, failures=None, scan_hours=12):
     scanned_sources = set()
     for source in dict.fromkeys(s for c in channels for s in c["sources"]):
         requested = db.execute("SELECT 1 FROM refresh_requests WHERE source=?", (source,)).fetchone()
         for url, tab in eligibility.tabs(source, channels):
             last = db.execute("SELECT checked FROM scans WHERE source=?", (url,)).fetchone()
-            if not force and not requested and last and now - last[0] < downloads.REFRESH_INTERVAL:
+            if not force and not requested and last and now - last[0] < scan_hours * 3600:
                 continue
             try:
                 scan(db, source, now, url, tab)
@@ -156,22 +156,28 @@ def store(db, root, path, info, channel, room, *, claimed=False):
         downloads.transition(db, video, "completed", int(time.time()))
 
 
-def fetch(db, root, channel, video, room):
+def fetch(db, root, channel, video, room, policy):
+    slots = policy["concurrency"]
+    height = policy["quality"]
+    rate = int(policy["bandwidth_mib"] * 1024**2 / slots)
+    throttle = ["--limit-rate", str(max(1, rate))] if policy["bandwidth_mib"] else []
+    formats = (f"bv[height<={height}][height>={height * 5 // 6}][vcodec^=avc]+ba[acodec^=mp4a]/"
+               f"bv*[height<={height}]+ba/b[height<={height}]")
     with (tempfile.TemporaryDirectory(dir=root, prefix=".youtv-transfer-") as scratch,
           youtube_session.download_options() as options):
         if not options and db.execute("SELECT restricted FROM episodes WHERE video=?", (video,)).fetchone()[0]:
             raise ValueError("age restricted")
-        result = downloads.transfer(db, video, Path(scratch), YTDLP + options + [
+        result = yield from downloads.transfer(db, video, Path(scratch), YTDLP + options + [
             "--progress", "--newline", "--progress-template",
             "download:youtv %(progress.downloaded_bytes)s %(progress.total_bytes)s "
             "%(progress.total_bytes_estimate)s %(progress.speed)s", "--no-playlist", "--abort-on-unavailable-fragments",
-            "--limit-rate", "5M", "--merge-output-format", "mkv",
+            *throttle, "--merge-output-format", "mkv",
             "--max-filesize", str(room), "--no-simulate", "--print-to-file",
             # Full info JSON can include cookies. Only stage fields used by store.
             "after_move:%(.{id,title,channel,timestamp,upload_date,description,duration,age_limit,live_status,was_live,webpage_url})j",
             scratch + "/%(id)s.info.json", "-f",
-            "bv[height<=1080][height>=900][vcodec^=avc]+ba[acodec^=mp4a]/bv*[height<=1080]+ba/b[height<=1080]", "-o", scratch + "/%(id)s.%(ext)s",
-            "--", "https://www.youtube.com/watch?v=" + video])
+            formats, "-o", scratch + "/%(id)s.%(ext)s",
+            "--", "https://www.youtube.com/watch?v=" + video], .25 / slots)
         if result.returncode:
             text = result.stderr.lower()
             reason = "age restricted" if "confirm your age" in text or "age-restricted" in text else (
@@ -209,16 +215,16 @@ def intact_media(root, row):
     return path.is_file() and path.stat().st_size == row["bytes"]
 
 
-def select_work(db, channel, now, *, fill=True):
+def select_work(db, channel, now, *, fill=True, auto_retry=True):
     number = channel["number"]
     current = members(db, number)
     choices = {}
     for source in channel["sources"]:
         rows = db.execute("""SELECT e.* FROM episodes e JOIN sources s USING(video)
-            WHERE source=? AND retry<=?
+            WHERE source=? AND retry<=? AND (? OR failure IS NULL)
             AND video NOT IN (SELECT video FROM downloads WHERE state IN ('paused','cancelled'))
             AND video NOT IN (SELECT video FROM pool WHERE channel=?)
-            ORDER BY published DESC, video""", (source, now, number)).fetchall()
+            ORDER BY published DESC, video""", (source, now, auto_retry, number)).fetchall()
         rows = [r for r in rows if eligibility.eligible(channel, source, r)]
         if rows:
             choices[source] = rows
@@ -242,6 +248,7 @@ def select_work(db, channel, now, *, fill=True):
 
 
 def plan(db, root, channels, now, scanned_sources):
+    auto_retry = preferences.policy(root)["auto_retry"]
     downloads.recover(db, root)
     # Keep a resume or retry from racing reconciliation of obsolete work.
     db.execute("BEGIN IMMEDIATE")
@@ -249,7 +256,7 @@ def plan(db, root, channels, now, scanned_sources):
     for channel in channels:
         number = channel["number"]
         fill = not members(db, number) or bool(scanned_sources.intersection(channel["sources"]))
-        plans[number] = select_work(db, channel, now, fill=fill)
+        plans[number] = select_work(db, channel, now, fill=fill, auto_retry=auto_retry)
     downloads.enqueue(db, {n: [r for r in rows if not intact_media(root, r)]
                            for n, rows in plans.items()}, now, reconcile=True)
     return plans
@@ -257,68 +264,128 @@ def plan(db, root, channels, now, scanned_sources):
 
 def refresh(db, root, channel, protected, now, picks=None):
     number = channel["number"]
-    values = preferences.load(root)
-    limit = int(channel.get("cache_gib", values["cache_gib"]) * GIB)
-    global_limit = int(values["global_gib"] * GIB)
-    current = members(db, number)
-    room = limit - sum(r["bytes"] for r in current)
     if picks is None:
         picks = select_work(db, channel, now)
         downloads.enqueue(db, {number: [r for r in picks if not intact_media(root, r)]}, now)
-    for selected in downloads.ordered(db, picks):
-        row = db.execute("SELECT * FROM episodes WHERE video=? AND retry<=?",
-                         (selected["video"], now)).fetchone()
-        if not row:
+    refresh_all(db, root, [channel], {number: protected}, now, {number: picks})
+
+
+def attempt(db, root, number, key, maximum, policy, now):
+    try:
+        yield from fetch(db, root, number, key, maximum, policy)
+    except storage.Deferred:
+        downloads.transition(db, key, "pending", now)
+    except downloads.Stopped:
+        pass
+    except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, OverflowError) as error:
+        safe = {"age restricted", "sign-in required", "download failed", "unexpected video ID",
+                "cache limit", "size limit or unavailable", "incomplete download",
+                "incomplete media", "invalid duration"}
+        reason = str(error) if str(error) in safe else "transfer or validation failed"
+        print(f"Channel {number}: skipped {key}: {reason}", flush=True)
+        delay = 30 * 86400 if reason == "age restricted" else 86400
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                downloads.check_active(db, key)
+            except downloads.Stopped:
+                return
+            if reason == "age restricted":
+                db.execute("UPDATE episodes SET restricted=1 WHERE video=?", (key,))
+            db.execute("UPDATE episodes SET retry=?, failure=? WHERE video=?",
+                       (now + delay, reason, key))
+            downloads.transition(db, key, "failed", now)
+
+
+def make_room(db, root, number, protected, limit, needed):
+    if needed > limit:
+        return False
+    current = members(db, number)
+    room = limit - sum(r["bytes"] for r in current)
+    for victim in current:
+        if room >= needed:
+            break
+        if victim["video"] in protected or len(members(db, number)) < 2:
             continue
-        key = row["video"]
-        reusable = intact_media(root, row)
-        needed = row["bytes"] if reusable else storage.required(row, limit, global_limit)
-        if needed > limit:
-            continue
-        while room < needed and current:
-            victim = current.pop(0)
-            if victim["video"] in protected or len(members(db, number)) < 2:
-                continue
-            release(db, root, number, victim)
-            room += victim["bytes"]
-        if room < needed:
-            print(f"Channel {number}: cache full, deferring {key}", flush=True)
-            continue
-        try:
-            if reusable:
-                with db:
-                    db.execute("INSERT INTO pool VALUES(?,?)", (number, key))
-            else:
-                maximum, reason = storage.capacity(db, root, number, limit, row)
-                if reason:
-                    print(f"Channel {number}: deferring {key}. {reason}", flush=True)
+        release(db, root, number, victim)
+        room += victim["bytes"]
+    return room >= needed
+
+
+def refresh_all(db, root, channels, protected, now, work):
+    """Share admission across Channels. Only yt-dlp processes run in parallel."""
+    values = preferences.load(root)
+    policy = preferences.policy(root)
+    global_limit = int(values["global_gib"] * GIB)
+    limits = {c["number"]: int(c.get("cache_gib", values["cache_gib"]) * GIB) for c in channels}
+    owners = {}
+    for number in limits:
+        for row in work[number]:
+            owners.setdefault(row["video"], []).append(number)
+    remaining = {r["video"]: r for n in limits for r in work[n]}
+    active = {}
+    reservations = {}
+    try:
+        while remaining or active:
+            for selected in downloads.ordered(db, remaining.values()):
+                if len(active) >= policy["concurrency"]:
+                    break
+                key = selected["video"]
+                row = db.execute("SELECT * FROM episodes WHERE video=? AND retry<=?", (key, now)).fetchone()
+                if not row:
+                    del remaining[key]
                     continue
-                if not downloads.transition(db, key, "active", now):
+                reusable = intact_media(root, row)
+                if not reusable and (preferences.window_delay(policy, int(time.time()))
+                                     or (row["failure"] and not policy["auto_retry"])):
+                    del remaining[key]
                     continue
-                fetch(db, root, number, key, maximum)
-            room -= db.execute("SELECT bytes FROM episodes WHERE video=?", (key,)).fetchone()[0]
-        except storage.Deferred:
-            downloads.transition(db, key, "pending", now)
-        except downloads.Stopped:
-            continue
-        except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, OverflowError) as error:
-            safe = {"age restricted", "sign-in required", "download failed", "unexpected video ID",
-                    "cache limit", "size limit or unavailable", "incomplete download",
-                    "incomplete media", "invalid duration"}
-            reason = str(error) if str(error) in safe else "transfer or validation failed"
-            print(f"Channel {number}: skipped {key}: {reason}", flush=True)
-            delay = 30 * 86400 if reason == "age restricted" else 86400
-            with db:
-                db.execute("BEGIN IMMEDIATE")
-                try:
-                    downloads.check_active(db, key)
-                except downloads.Stopped:
-                    continue
-                if reason == "age restricted":
-                    db.execute("UPDATE episodes SET restricted=1 WHERE video=?", (key,))
-                db.execute("UPDATE episodes SET retry=?, failure=? WHERE video=?",
-                           (now + delay, reason, key))
-                downloads.transition(db, key, "failed", now)
+                for number in owners[key]:
+                    if reusable and db.execute("SELECT 1 FROM pool WHERE channel=? AND video=?",
+                                               (number, key)).fetchone():
+                        continue
+                    limit = limits[number]
+                    needed = row["bytes"] if reusable else storage.required(row, limit, global_limit)
+                    if not make_room(db, root, number, protected[number], limit, needed):
+                        continue
+                    if reusable:
+                        reserved = sum(size for n, size in reservations.values() if n == number)
+                        if reserved + needed + sum(r["bytes"] for r in members(db, number)) <= limit:
+                            with db:
+                                db.execute("INSERT OR IGNORE INTO pool VALUES(?,?)", (number, key))
+                        continue
+                    maximum, reason = storage.capacity(db, root, number, limit, row,
+                                                       reservations=reservations.values())
+                    if reason:
+                        continue
+                    if not downloads.transition(db, key, "active", now):
+                        break
+                    slots = min(policy["concurrency"] - len(active), len(remaining))
+                    maximum = max(needed, maximum // slots)
+                    reservations[key] = (number, maximum)
+                    active[key] = attempt(db, root, number, key, maximum, policy, now)
+                    break
+                if key in active or not active or reusable:
+                    del remaining[key]
+            if not active:
+                break
+            for key in wait_for_transfer(active):
+                del active[key], reservations[key]
+                if len(owners[key]) > 1:
+                    row = db.execute("SELECT * FROM episodes WHERE video=?", (key,)).fetchone()
+                    if intact_media(root, row):
+                        remaining[key] = row
+    finally:
+        for process in active.values():
+            process.close()
+
+
+def wait_for_transfer(active):
+    """Poll each process group until at least one reservation can be released."""
+    while True:
+        finished = [key for key, process in active.items() if not next(process, False)]
+        if finished:
+            return finished
 
 
 def playable(db, root, channel, protected=()):
@@ -350,14 +417,6 @@ def playable(db, root, channel, protected=()):
         item["retiring"] = True
         remaining -= item["bytes"]
     return result
-
-
-def prepare_pool(db, root, channel, protected, now, scanned_sources, *, offline, picks=None):
-    videos = playable(db, root, channel, protected)
-    if not offline and (picks or not videos or scanned_sources.intersection(channel["sources"])):
-        refresh(db, root, channel, protected, now, picks or None)
-        videos = playable(db, root, channel, protected)
-    return videos
 
 
 def status(db, channels):

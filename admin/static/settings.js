@@ -1,7 +1,8 @@
+import {downloadSettings} from './download-settings.js';
 import {youtube} from './youtube.js';
 
 export function settings(view) {
-    for (const [title, render] of [['YouTube', youtube]]) {
+    for (const [title, render] of [['YouTube', youtube], ['Downloads', downloadSettings]]) {
         const section = document.createElement('section');
         section.className = 'wizard';
         const heading = document.createElement('h2');

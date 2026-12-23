@@ -15,6 +15,7 @@ import broadcast
 import configuration
 import deletion
 import downloads
+import preferences
 import library
 import timeline
 import storage
@@ -33,20 +34,29 @@ def _generate(root, channels, fetch, *, offline):
         if not offline:
             youtube_session.maintain(now)
         failures = set()
-        scanned_sources = set() if offline else library.index(db, channels, now, fetch, failures=failures)
+        scanned_sources = set() if offline else library.index(db, channels, now, fetch, failures=failures,
+            scan_hours=preferences.policy(root)["scan_hours"])
         retiring = storage.cleanup(db, root, channels, now)
-        work = {} if offline else library.plan(db, root, channels, now, scanned_sources)
         statuses = {}
         pools = {}
+        protected = {}
         for channel in channels:
             n = channel["number"]
             try:
-                protected = {r["video"] for r in timeline.previous(root, n)
+                published = {r["video"] for r in timeline.previous(root, n)
                              if datetime.fromisoformat(r["finish"]).timestamp() > now}
-                pools[n] = library.prepare_pool(db, root, channel, protected, now,
-                                                scanned_sources, offline=offline, picks=work.get(n))
+                pools[n] = library.playable(db, root, channel, published)
+                protected[n] = published
             except (ValueError, KeyError, TypeError, OSError):
                 statuses[n] = availability.describe(channel, error="Cannot read schedule or media.")
+        if not offline:
+            ready = [c for c in channels if c["number"] in pools]
+            work = library.plan(db, root, ready, now, scanned_sources)
+            library.refresh_all(db, root, ready, protected, now, work)
+            for channel in ready:
+                n = channel["number"]
+                if work[n]:
+                    pools[n] = library.playable(db, root, channel, protected[n])
         plans = []
         clock = datetime.fromtimestamp(time.time(), UTC)
         for channel in channels:
@@ -114,6 +124,7 @@ def run(root, args):
             if ready := os.getenv("YOUTV_READY"):
                 Path(ready).touch()
             args.fetch = False
+            delay = min(delay, preferences.window_delay(preferences.policy(root), int(time.time())) or delay)
         except (RuntimeError, OSError, ValueError, sqlite3.Error, ET.ParseError) as exc:
             if not args.watch:
                 raise SystemExit(str(exc))

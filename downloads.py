@@ -136,7 +136,7 @@ def check_active(db, video):
         raise Stopped
 
 
-def transfer(db, video, directory, command):
+def transfer(db, video, directory, command, timeout):
     # Keep yt-dlp and its merger in one process group, isolated from the scheduler.
     log = directory / "progress"
     deadline = time.monotonic() + 3600
@@ -146,7 +146,7 @@ def transfer(db, video, directory, command):
         try:
             while True:
                 try:
-                    _, stderr = process.communicate(timeout=.25)
+                    _, stderr = process.communicate(timeout=timeout)
                     break
                 except subprocess.TimeoutExpired:
                     if time.monotonic() >= deadline:
@@ -155,6 +155,7 @@ def transfer(db, video, directory, command):
                     lines = [line for line in events if line.startswith("youtv ")]
                     if lines:
                         report(db, video, lines[-1])
+                    yield True  # Let the scheduler service the other process groups.
         except BaseException:
             if process.poll() is None:
                 try:
@@ -166,20 +167,21 @@ def transfer(db, video, directory, command):
         return subprocess.CompletedProcess(command, process.returncode, stderr=stderr)
 
 
-REFRESH_INTERVAL = 12 * 3600
 
 
-def activity(db, sources=()):
+def activity(db, sources=(), *, scan_hours=12, auto_retry=True):
     result = {"queue": [], "history": [], "failures": [], "sources": []}
     checked = dict(db.execute("SELECT source, checked FROM scans"))
     requested = {r[0] for r in db.execute("SELECT source FROM refresh_requests")}
     for source in sources:
         last = checked.get(source)
         result["sources"].append(dict(source=source, last=last, requested=source in requested,
-            next=last + REFRESH_INTERVAL if last is not None else None))
+            next=last + scan_hours * 3600 if last is not None else None))
     for row in db.execute("""SELECT d.*, e.title, e.retry, e.failure FROM downloads d JOIN episodes e USING(video)
                               ORDER BY (d.state='pending' AND d.priority) DESC, d.updated DESC, d.id DESC"""):
         group = {"completed": "history", "cancelled": "history", "failed": "failures"}.get(row["state"], "queue")
+        if group == "failures" and not auto_retry:
+            row = dict(row, retry=None)
         result[group].append(dict(row, channels=json.loads(row["channels"]),
             actions=[key for key, (states, _) in ACTIONS.items() if row["state"] in states
                      and key != ("prioritize" if row["priority"] else "normal")]))

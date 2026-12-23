@@ -1,6 +1,7 @@
 """Authenticated resource handlers. Return JSON values, raise ValueError for bad input."""
 from contextlib import closing
 import downloads
+import preferences
 import storage
 import library
 import availability
@@ -34,11 +35,18 @@ def dispatch(root, method, path, query, body):
     if method == "GET" and path == "/api/storage":
         with closing(library.connect(root)) as db:
             return storage.report(db, root, configuration.load(root))
+    if path == "/api/download-settings":
+        values = preferences.policy(root, body if method == "POST" else None)
+        if method == "POST":
+            downloads.wake.set()
+        return values
     if path == "/api/downloads" and method in ("GET", "POST"):
         enabled_sources = dict.fromkeys(s for c in configuration.load(root) if c.get("enabled", True)
                                 for s in c["sources"])
         with closing(library.connect(root)) as db:
             if method == "POST":
                 downloads.change(db, body, enabled_sources)
-            return downloads.activity(db, enabled_sources)
+            policy = preferences.policy(root)
+            return downloads.activity(db, enabled_sources, scan_hours=policy["scan_hours"],
+                                      auto_retry=policy["auto_retry"])
     raise LookupError(path)
