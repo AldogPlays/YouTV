@@ -43,11 +43,15 @@ def scan(db, source, now):
         "--extractor-args", "youtubetab:approximate_date", "-J", "--", source],
         text=True, capture_output=True, check=True, timeout=120)
     data = json.loads(result.stdout)
+    if not isinstance(data, dict):
+        raise ValueError("invalid Source response")
     entries = data.get("entries", [data])
-    if not entries:
+    if not isinstance(entries, list) or not entries:
         raise ValueError("no entries returned")
     with db:
         for item in entries:
+            if item is not None and not isinstance(item, dict):
+                raise ValueError("invalid Episode metadata")
             if not item or not ID.fullmatch(item.get("id") or ""):
                 continue
             video = item["id"]
@@ -62,7 +66,7 @@ def scan(db, source, now):
     print(f"Indexed {source}: {len(entries)} entries, next offset {cursor}", flush=True)
 
 
-def index(db, channels, now, force=False):
+def index(db, channels, now, force=False, *, failures=None):
     scanned_sources = set()
     for source in dict.fromkeys(s for c in channels for s in c["sources"]):
         last = db.execute("SELECT checked FROM scans WHERE source=?", (source,)).fetchone()
@@ -71,7 +75,9 @@ def index(db, channels, now, force=False):
         try:
             scan(db, source, now)
             scanned_sources.add(source)
-        except (subprocess.SubprocessError, OSError, ValueError) as error:
+        except (subprocess.SubprocessError, OSError, ValueError, TypeError, OverflowError) as error:
+            if failures is not None:
+                failures.add(source)
             print(f"Refresh failed for {source}: {error}. Keeping the catalogue.", flush=True)
     return scanned_sources
 

@@ -153,3 +153,24 @@ class WebAdministration(unittest.TestCase):
         self.assertEqual(setup["preferences"]["cache_gib"], 25)
         self.request("/api/onboarding", {"step": "done"}, cookie)
         self.assertEqual(json.loads(self.request("/api/onboarding", cookie=cookie)[1])["step"], "done")
+
+    def test_readiness_explains_empty_and_failed_channels(self):
+        import configuration
+        import subprocess
+        import youtv
+
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        root = self.root / "data"
+        channels = [dict(number=101, name="One", sources=[]),
+                    dict(number=102, name="Two", sources=["https://www.youtube.com/@two"])]
+        configuration.save(root, channels)
+        with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("yt-dlp", 120)):
+            youtv.generate(root, channels)
+        status, body, _ = self.request("/api/availability", cookie=cookie)
+        self.assertEqual(status, 200)
+        empty, failed = json.loads(body)
+        self.assertEqual(empty["state"], "empty")
+        self.assertIn("Source", empty["cause"])
+        self.assertEqual(failed["state"], "failed")
+        self.assertIn("refresh", failed["cause"])
+        self.assertEqual(failed["playable"], 0)
