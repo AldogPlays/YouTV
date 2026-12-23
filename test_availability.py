@@ -11,11 +11,9 @@ import xml.etree.ElementTree as ET
 import youtv
 
 
-class IndependentChannels(unittest.TestCase):
-    def setUp(self):
-        temp = TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+class PlaybackFixture:
+    def prepare(self, root):
+        self.root = root
         self.feed = self.root / "current"
         self.first = dict(number=101, name="One", sources=["https://www.youtube.com/@one"])
         self.other = dict(number=102, name="Two", sources=["https://www.youtube.com/@two"])
@@ -45,6 +43,13 @@ class IndependentChannels(unittest.TestCase):
              patch("time.time", return_value=clock.timestamp()):
             youtv.generate(self.root, channels, fetch=True, offline=offline)
         return [row["number"] for row in json.loads((self.feed / "lineup.json").read_text())["channels"]]
+
+
+class IndependentChannels(PlaybackFixture, unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.prepare(Path(temp.name))
 
     def test_failed_scan_does_not_block_hourly_extension_or_recovery(self):
         channels = [self.other, self.first]

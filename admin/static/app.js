@@ -1,9 +1,11 @@
+import {channels} from './channels.js';
+import {settings} from "./settings.js";
 import {api} from './api.js';
 import {downloads} from './downloads.js';
 import {setup} from './setup.js';
 import {dashboard} from './dashboard.js';
 
-const pages = {dashboard, setup, downloads};
+const pages = {dashboard, setup, channels, downloads, settings};
 
 async function render() {
     const links = Array.from(document.querySelectorAll('nav a'));
