@@ -3,7 +3,7 @@ import re
 
 import configuration
 import downloads
-import library
+import eligibility
 import preferences
 import recovery
 import youtube_session
@@ -18,10 +18,7 @@ def validate(backup):
         raise ValueError("Choose a supported YouTV backup.")
     preferences.validate_policy(values)
     configuration.validate_programming(values)
-    excluded = backup["excluded"]
-    if not isinstance(excluded, list) or any(
-            not isinstance(v, str) or not library.ID.fullmatch(v) for v in excluded):
-        raise ValueError("Invalid excluded Episode IDs.")
+    eligibility.validate_exclusions(backup["excluded"])
     channels = backup["channels"]
     configuration.validate(channels)
     ids = backup["identities"]

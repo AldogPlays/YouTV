@@ -33,6 +33,7 @@ class Backups(AdminServer):
         backup = self.api("backup")
         self.assertEqual(backup["channels"], [dict(number=101, name="Jazz", sources=[], freshness=8)])
         self.assertEqual(backup["preferences"]["quality"], 720)
+        self.assertEqual(self.api("restore", backup)["disconnected"], [])
 
     def test_clean_migration_and_restart(self):
         from test_channels import RED
@@ -116,3 +117,36 @@ class Backups(AdminServer):
         self.api("restore", old, 400)
         self.assertEqual(self.api("backup"), current)
         self.assertEqual(self.api("backups"), versions)
+
+    def test_both_exclusion_scopes_restore_before_indexing(self):
+        self.api("channels", dict(action="create", number=101, name="Music"))
+        backup = self.api("backup")
+        backup["excluded"] = ["ABCDEFGHIJK"]
+        channel = backup["channels"][0]
+        source = "https://www.youtube.com/@creator/videos"
+        channel.update(sources=[source], excluded=["ABCDEFGHIJK"], allow_restricted=False,
+                       filters={source: dict(include=["concert"], streams=True)})
+        self.api("restore", backup)
+        self.assertEqual(self.api("backup"), backup)
+        episode, = self.api("library?availability=excluded")["episodes"]
+        self.assertEqual(episode["excluded"], [None, 101])
+        self.api("library", dict(video="ABCDEFGHIJK", channel=None, excluded=False))
+        version = self.api("backups")[0]
+        self.assertEqual(self.api(f"backup?id={version['id']}"), backup)
+
+    def test_restore_preserves_published_airings_and_media(self):
+        import configuration
+        from test_availability import PlaybackFixture
+        player = PlaybackFixture()
+        player.prepare(self.root / "data")
+        configuration.save(player.root, [player.first])
+        self.assertEqual(player.generate(0, [player.first]), ["101"])
+        backup = self.api("backup")
+        guide = player.feed / "xmltv/youtv.101.xml"
+        schedule = player.feed / "101/playout/0_4102444800.json"
+        before = guide.read_bytes(), schedule.read_bytes()
+        self.api("channels", dict(action="rename", number=101, name="Other"))
+        self.api("restore", backup)
+        self.assertEqual(player.generate(0, configuration.load(player.root), offline=True), ["101"])
+        self.assertEqual((guide.read_bytes(), schedule.read_bytes()), before)
+        self.assertEqual((player.root / "media/ABCDEFGHIJK.mp4").read_bytes(), b"episode")
