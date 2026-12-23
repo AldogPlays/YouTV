@@ -17,6 +17,10 @@ def dispatch(root, method, path, query, body):
         return channels.deletion(root, body)
     if path == "/api/sources" and method == "POST":
         return sources.change(root, body)
+    if path == "/api/programming":
+        if method == "POST":
+            channels.programming(root, body)
+        return preferences.programming(root)
     if path == "/api/channels":
         if method == "POST":
             channels.change(root, body)

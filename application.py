@@ -5,6 +5,7 @@ import json
 
 import broadcast
 import configuration
+import preferences
 
 
 def revision(channels):
@@ -12,7 +13,7 @@ def revision(channels):
 
 
 def status(root):
-    saved = revision(configuration.load(root))
+    saved = revision(preferences.effective(root, configuration.load(root)))
     try:
         attempt = json.loads((root / ".application.json").read_text())
     except (OSError, ValueError):

@@ -23,6 +23,7 @@ import youtube_session
 
 
 def generate(root, channels, fetch=False, *, offline=False):
+    channels = preferences.effective(root, channels)
     with application.applying(root, channels):
         return _generate(root, channels, fetch, offline=offline)
 
@@ -133,7 +134,7 @@ def run(root, args):
         channels = None
         delay = 3600
         try:
-            channels = configuration.load(root)
+            channels = preferences.effective(root, configuration.load(root))
             if not channels and not args.watch and not (root / "current").exists():
                 break
             if restart:
@@ -158,7 +159,7 @@ def run(root, args):
                 downloads.wake.clear()
                 break
             try:
-                if configuration.load(root) != channels:
+                if preferences.effective(root, configuration.load(root)) != channels:
                     break
             except (ValueError, sqlite3.Error, OSError):
                 continue
@@ -173,7 +174,7 @@ if __name__ == "__main__":
     root = Path("data")
     if args.status:
         try:
-            channels = configuration.load(root)
+            channels = preferences.effective(root, configuration.load(root))
         except ValueError as exc:
             raise SystemExit(str(exc))
         with closing(library.connect(root)) as db:

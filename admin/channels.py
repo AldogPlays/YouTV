@@ -63,3 +63,23 @@ def deletion(root, body):
         db.execute("INSERT OR REPLACE INTO configuration VALUES ('deletion_epoch', hex(randomblob(16)))")
         channels.remove(channel)
         return {"deleted": number}
+
+
+def programming(root, body):
+    changes = {k: v for k, v in body.items() if k != "number"}
+    if not changes or changes.keys() - {"cache_gib", "height", "freshness"}:
+        raise ValueError("Unknown programming setting.")
+    if "number" not in body:
+        configuration.validate_programming(changes)
+        configuration.settings(root, "preferences", changes)
+        return
+    number = body["number"]
+    with configuration.edit(root) as channels:
+        channel = next((c for c in channels if c["number"] == number), None)
+        if channel is None or type(number) is not int:
+            raise ValueError("Select an existing Channel.")
+        for key, value in changes.items():
+            if value is None:
+                channel.pop(key, None)
+            else:
+                channel[key] = value

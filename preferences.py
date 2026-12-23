@@ -81,3 +81,15 @@ def window_delay(values, now):
         return int(value[:2]) * 3600 + int(value[3:]) * 60
     elapsed = (now - seconds(start)) % 86400
     return 0 if elapsed < (seconds(end) - seconds(start)) % 86400 else 86400 - elapsed
+
+
+def programming(root):
+    values = load(root)
+    return dict(cache_gib=values["cache_gib"], height=values.get("height", 1080),
+                freshness=values.get("freshness", 2))
+
+
+def effective(root, channels):
+    """Resolve missing fields for playout without materializing overrides in storage."""
+    defaults = programming(root)
+    return [defaults | channel for channel in channels]

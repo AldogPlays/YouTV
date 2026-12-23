@@ -72,15 +72,19 @@ def validate(channels):
         if len(sources) != len(set(sources)):
             raise ValueError(f"Duplicate Source for Channel {number}")
         eligibility.validate(channel)
-        height = channel.get("height", 1080)
-        if type(height) is not int or height not in (720, 1080):
-            raise ValueError(f"Invalid height for Channel {number}")
-        freshness = channel.get("freshness", 2)
-        if type(freshness) not in (int, float) or not 1 <= freshness <= 10:
-            raise ValueError(f"Invalid freshness for Channel {number}")
-        budget = channel.get("cache_gib", 10)
-        if type(budget) not in (int, float) or not 0 < budget <= 10000:
-            raise ValueError(f"Invalid cache_gib for Channel {number}")
+        validate_programming(channel, f"Channel {number}")
+
+
+def validate_programming(values, label="Channel defaults"):
+    height = values.get("height", 1080)
+    if type(height) is not int or height not in (720, 1080):
+        raise ValueError(f"Choose a broadcast target of 720p or 1080p for {label}.")
+    freshness = values.get("freshness", 2)
+    if type(freshness) not in (int, float) or not 1 <= freshness <= 10:
+        raise ValueError(f"Set Freshness between 1× and 10× for {label}.")
+    budget = values.get("cache_gib", 10)
+    if type(budget) not in (int, float) or not 0 < budget <= 10000:
+        raise ValueError(f"Enter a positive Cache budget up to 10000 GiB for {label}.")
 
 
 def _store(db, channels):

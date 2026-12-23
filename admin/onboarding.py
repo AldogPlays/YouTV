@@ -24,7 +24,7 @@ def review(root, body=None):
     readiness = availability.read(root, channels)
     if step == "channels" and any(row["state"] == "on-air" for row in readiness):
         step = "jellyfin"
-    channels = [dict(number=c["number"], name=c["name"], cache_gib=c.get("cache_gib", 10))
+    channels = [dict(number=c["number"], name=c["name"], cache_gib=c.get("cache_gib", values["cache_gib"]))
                 for c in channels]
     return dict(feed_port=int(os.getenv("YOUTV_PORT", "8409")), step=step,
                 availability=readiness, channels=channels, preferences=values,
