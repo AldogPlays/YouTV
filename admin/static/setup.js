@@ -1,3 +1,4 @@
+import {channels} from './channels.js';
 import {youtube} from "./youtube.js";
 import {api} from './api.js';
 
@@ -12,7 +13,7 @@ export async function setup(view) {
     view.className = 'wizard';
 
     async function save(step, preferences) {
-        const buttons = view.querySelectorAll('button');
+        const buttons = view.querySelectorAll('button:enabled');
         buttons.forEach(button => button.disabled = true);
         try {
             state = await api(endpoint, {step, preferences});
@@ -27,7 +28,7 @@ export async function setup(view) {
     function draw() {
         const step = state.step === 'done' ? 'jellyfin' : state.step;
         const steps = ['storage', 'youtube', 'channels', 'jellyfin'];
-        if (state.channels.length) steps.splice(2, 1);
+        view.classList.toggle('setup-channels', step === 'channels');
         view.innerHTML = `<small>Step ${steps.indexOf(step) + 1} of ${steps.length}</small>
             <div class="stage"></div><div role="alert"></div><div class="actions"></div>`;
         const stage = view.querySelector('.stage');
@@ -37,6 +38,7 @@ export async function setup(view) {
             if (secondary) button.className = 'secondary';
             button.onclick = () => save(target);
             view.querySelector('.actions').append(button);
+            return button;
         }
         if (step === 'storage') {
             storageForm(stage, state, values => save('youtube', values));
@@ -52,13 +54,19 @@ export async function setup(view) {
             youtube(panel, connected => next.textContent = connected ? 'Continue' : 'Skip sign-in');
         } else if (step === 'channels') {
             stage.innerHTML = `<h2>Add your first Channel</h2>
-                <p>Choose a number and name, then add a Creator or playlist as a Source.
-                Return to setup after the first Episode is ready.</p>
-                <a href="#channels">Open Channels</a>`;
+                <p>Create a Channel, then preview and add a Creator or playlist.
+                YouTV publishes the guide automatically. If no Episode is ready,
+                check <a href="#downloads">Downloads</a> or try another Source.</p>
+                <div></div>`;
+            channels(stage.querySelector('div')).catch(error => {
+                stage.querySelector('div').textContent = error.message;
+            });
             action('Back', 'youtube', true);
-            action('Continue to Jellyfin', 'jellyfin');
+            const next = action('Continue to Jellyfin', 'jellyfin');
+            progress(stage, state.availability, next);
         } else {
             jellyfin(stage, state.feed_port);
+            progress(stage, state.availability);
             action('Back', state.channels.length ? 'youtube' : 'channels', true);
             action('Finish setup', 'done');
         }
@@ -130,8 +138,33 @@ export function storageForm(stage, state, submit) {
     };
 }
 
+function progress(stage, rows, next) {
+    const message = document.createElement('p');
+    message.setAttribute('role', 'status');
+    stage.querySelector('h2').after(message);
+    function show(rows) {
+        const ready = rows.find(row => row.state === 'on-air');
+        message.textContent = ready
+            ? ready.name + ' is on air. Ready to connect Jellyfin.'
+            : rows[0]?.cause || 'Waiting for your first Channel.';
+        if (next) next.disabled = !ready;
+    }
+    async function refresh() {
+        if (!stage.isConnected) return;
+        try {
+            show(await api('/api/availability'));
+        } catch (error) {
+            message.textContent = error.message;
+        }
+        setTimeout(refresh, 5000);
+    }
+    show(rows);
+    setTimeout(refresh, 5000);
+}
+
 function jellyfin(stage, port) {
     stage.innerHTML = `<h2>Connect Jellyfin</h2>
+        <a href="#channels">Manage Channels and Sources</a>
         <p>Once a Channel is playable, open Jellyfin’s Dashboard → Live TV.
         Use a broadcaster address reachable from Jellyfin. Keep these feeds private.</p>
         <label>Broadcaster host<input></label>

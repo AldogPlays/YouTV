@@ -1,5 +1,5 @@
 """An optional YouTube session, isolated from configuration and broadcaster data."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
@@ -11,6 +11,7 @@ import time
 
 
 _lock = Lock()
+_INTERVAL = 6 * 3600
 
 
 def _path():
@@ -20,13 +21,20 @@ def _path():
 def _read():
     try:
         return json.loads(_path().read_text())
-    except FileNotFoundError:
+    except (OSError, ValueError):
         return {"state": "disconnected", "checked": None}
 
 
 def status():
     record = _read()
-    return {key: record[key] for key in ("state", "checked")}
+    result = {key: record[key] for key in ("state", "checked")}
+    if record["state"] == "connected":
+        result["maintenance"] = "active"
+    elif record["state"] == "unavailable":
+        result["maintenance"] = "retrying"
+    elif record["state"] == "expired":
+        result["maintenance"] = "stopped"
+    return result
 
 
 @contextmanager
@@ -46,7 +54,16 @@ def _validate(cookies):
                 "--flat-playlist", "--playlist-items", "1", "-J", "--",
                 "https://www.youtube.com/playlist?list=WL"],
                 capture_output=True, text=True, timeout=30)
-            return not result.returncode and json.loads(result.stdout).get("id") == "WL"
+            if result.returncode:
+                diagnostic = result.stderr.casefold()
+                if any(text in diagnostic for text in (
+                        "sign in", "login required", "cookies are no longer valid",
+                        "playlist is private", "playlist does not exist")):
+                    return None
+                raise ValueError
+            if json.loads(result.stdout).get("id") != "WL":
+                raise ValueError
+            return _parse(Path(options[1]).read_text(), refreshed=True)
         except (subprocess.SubprocessError, OSError, ValueError, AttributeError):
             raise ValueError("Could not check YouTube. Try again later.") from None
 
@@ -65,19 +82,65 @@ def change(body):
                 raise ValueError("Upload cookies.txt before testing.")
         else:
             raise ValueError("Unknown YouTube action.")
-        valid = _validate(cookies)
-        if not valid and action == "upload":
+        try:
+            renewed = _validate(cookies)
+        except ValueError:
+            if action == "upload":
+                raise
+            record = _read()
+            if record["state"] != "expired":
+                _retry(record, int(time.time()))
+            return status()
+        if not renewed and action == "upload":
             raise ValueError("YouTube could not verify this session. Check your cookies.txt file.")
-        record = {"state": "connected" if valid else "expired",
-                  "checked": int(time.time()), "cookies": cookies}
-        with tempfile.NamedTemporaryFile(mode="w", dir=_path().parent, delete_on_close=False) as file:
-            json.dump(record, file)
-            file.close()
-            os.replace(file.name, _path())
+        _save(cookies, renewed, int(time.time()))
         return status()
 
 
-def _parse(upload):
+def _save(cookies, renewed, now):
+    record = {"state": "connected" if renewed else "expired",
+              "checked": now, "cookies": renewed or cookies}
+    _write(record)
+
+
+def _retry(record, now):
+    _write(dict(record, state="unavailable", retry=now + 3600))
+
+
+def _write(record):
+    with tempfile.NamedTemporaryFile(mode="w", dir=_path().parent, delete_on_close=False) as file:
+        json.dump(record, file)
+        file.close()
+        os.replace(file.name, _path())
+
+
+def maintain(now):
+    # Private storage can fail independently of the media volume.
+    try:
+        _maintain(now)
+    except OSError:
+        print("YouTube session maintenance unavailable. Check private storage.", flush=True)
+
+
+def _maintain(now):
+    record = _read()
+    if record["state"] not in ("connected", "unavailable"):
+        return
+    if now < record.get("retry", record["checked"] + _INTERVAL):
+        return
+    try:
+        renewed = _validate(record["cookies"])
+    except ValueError:
+        with _lock:
+            if record == _read():
+                _retry(record, now)
+        return
+    with _lock:
+        if record == _read():
+            _save(record["cookies"], renewed, now)
+
+
+def _parse(upload, *, refreshed=False):
     error = "Upload a Netscape cookies.txt file exported for youtube.com only (256 KiB maximum)."
     if not isinstance(upload, str) or not upload.isascii() or len(upload) > 256 * 1024:
         raise ValueError(error)
@@ -89,6 +152,9 @@ def _parse(upload):
         if not line or line.startswith("#") and not line.startswith("#HttpOnly_"):
             continue
         row = line.removeprefix("#HttpOnly_")
+        # yt-dlp may receive cookies for other domains during validation.
+        if refreshed and not re.match(r"\.?([a-z0-9-]+\.)*youtube\.com\t", row):
+            continue
         if not re.fullmatch(
                 r"\.?([a-z0-9-]+\.)*youtube\.com\t(TRUE|FALSE)\t/[!-~]*\t(TRUE|FALSE)\t"
                 r"[0-9]{1,12}\t[!-~]+\t[ -~]*", row):
@@ -102,8 +168,11 @@ def _parse(upload):
 @contextmanager
 def download_options():
     record = _read()
-    if record["state"] == "connected":
-        with _jar(record["cookies"]) as options:
-            yield options
-    else:
-        yield []
+    with ExitStack() as stack:
+        options = []
+        if record["state"] == "connected":
+            try:
+                options = stack.enter_context(_jar(record["cookies"]))
+            except OSError:
+                pass
+        yield options

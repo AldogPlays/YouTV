@@ -55,6 +55,7 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 }
 
 .wizard { max-width: 690px; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: clamp(14px, 3vw, 24px); overflow-wrap: anywhere }
+.wizard.setup-channels { max-width: none }
 .wizard h2 { font-size: 18px; margin: 4px 0 12px }
 .wizard small, .wizard a, #setup-link { color: var(--accent) }
 #setup-link { float: right; padding: 4px 0 }

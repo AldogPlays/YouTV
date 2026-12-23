@@ -16,6 +16,8 @@ class Eligibility(TransferFixture):
                             timestamp=1797983999)
 
     def downloader(self, args, **kwargs):
+        if args[-1].endswith("playlist?list=WL"):
+            return subprocess.CompletedProcess(args, 0, '{"id":"WL"}')
         if "--flat-playlist" in args:
             return subprocess.CompletedProcess(args, 0, json.dumps(self.episode))
         result = super().downloader(args, **kwargs)
