@@ -165,8 +165,12 @@ def fetch(db, root, channel, video, room, policy):
                f"bv*[height<={height}]+ba/b[height<={height}]")
     with (tempfile.TemporaryDirectory(dir=root, prefix=".youtv-transfer-") as scratch,
           youtube_session.download_options() as options):
-        if not options and db.execute("SELECT restricted FROM episodes WHERE video=?", (video,)).fetchone()[0]:
-            raise ValueError("age restricted")
+        if not options:
+            row = db.execute("SELECT restricted, failure FROM episodes WHERE video=?", (video,)).fetchone()
+            if row["restricted"]:
+                raise ValueError("age restricted")
+            if row["failure"] == "sign-in required":
+                raise ValueError("sign-in required")
         result = yield from downloads.transfer(db, video, Path(scratch), YTDLP + options + [
             "--progress", "--newline", "--progress-template",
             "download:youtv %(progress.downloaded_bytes)s %(progress.total_bytes)s "
@@ -181,7 +185,7 @@ def fetch(db, root, channel, video, room, policy):
         if result.returncode:
             text = result.stderr.lower()
             reason = "age restricted" if "confirm your age" in text or "age-restricted" in text else (
-                "sign-in required" if "sign in" in text else "download failed")
+                "sign-in required" if "sign in" in text or "login required" in text else "download failed")
             raise ValueError(reason)
         path = next((p for p in Path(scratch).glob(video + ".*")
                      if p.suffix in {".webm", ".mp4", ".mkv", ".mov"} and p.stem == video), None)
@@ -221,7 +225,7 @@ def select_work(db, channel, now, *, fill=True, auto_retry=True):
     choices = {}
     for source in channel["sources"]:
         rows = db.execute("""SELECT e.* FROM episodes e JOIN sources s USING(video)
-            WHERE source=? AND retry<=? AND (? OR failure IS NULL)
+            WHERE source=? AND retry<=? AND (? OR failure IS NULL OR retry=0)
             AND video NOT IN (SELECT video FROM downloads WHERE state IN ('paused','cancelled'))
             AND video NOT IN (SELECT video FROM pool WHERE channel=?)
             ORDER BY published DESC, video""", (source, now, auto_retry, number)).fetchall()
@@ -247,11 +251,33 @@ def select_work(db, channel, now, *, fill=True, auto_retry=True):
     return list(pending.values())
 
 
+def recover_access(db, channels, now):
+    # Reconsider only current assignments. Let normal planning handle sharing,
+    # transfer limits and the final authorization check by YouTube.
+    affected = set()
+    for channel in channels:
+        for source in channel["sources"]:
+            rows = db.execute("""SELECT e.* FROM episodes e JOIN sources USING(video)
+                WHERE source=? AND failure IN ('age restricted', 'sign-in required')
+                AND video NOT IN (SELECT video FROM downloads WHERE state IN ('paused','cancelled'))""",
+                (source,))
+            affected.update(r["video"] for r in rows if eligibility.eligible(channel, source, r))
+    # A zero delay permits this retry even with automatic retries disabled.
+    # Keep the reason until fetch so a deferred job cannot run signed out.
+    for video in affected:
+        db.execute("UPDATE episodes SET retry=0 WHERE video=?", (video,))
+        db.execute("""UPDATE downloads SET state='pending', updated=?, retries=retries+1
+                      WHERE video=? AND state='failed'""", (now, video))
+
+
 def plan(db, root, channels, now, scanned_sources):
     auto_retry = preferences.policy(root)["auto_retry"]
     downloads.recover(db, root)
     # Keep a resume or retry from racing reconciliation of obsolete work.
     db.execute("BEGIN IMMEDIATE")
+    generation = youtube_session.recovery()
+    if generation:
+        recover_access(db, channels, now)
     plans = {}
     for channel in channels:
         number = channel["number"]
@@ -259,6 +285,8 @@ def plan(db, root, channels, now, scanned_sources):
         plans[number] = select_work(db, channel, now, fill=fill, auto_retry=auto_retry)
     downloads.enqueue(db, {n: [r for r in rows if not intact_media(root, r)]
                            for n, rows in plans.items()}, now, reconcile=True)
+    if generation:
+        youtube_session.acknowledge(generation)
     return plans
 
 
@@ -337,7 +365,7 @@ def refresh_all(db, root, channels, protected, now, work):
                     continue
                 reusable = intact_media(root, row)
                 if not reusable and (preferences.window_delay(policy, int(time.time()))
-                                     or (row["failure"] and not policy["auto_retry"])):
+                                     or (row["failure"] and row["retry"] and not policy["auto_retry"])):
                     del remaining[key]
                     continue
                 for number in owners[key]:
