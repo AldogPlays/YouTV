@@ -32,11 +32,16 @@ export function youtube(panel, onChange = () => {}) {
                 if (file.size > 256 * 1024) throw new Error('Choose a file up to 256 KiB.');
                 body.cookies = await file.text();
             }
-            const {state, checked} = await api('/api/youtube', body);
+            const {state, checked, maintenance} = await api('/api/youtube', body);
             const absent = state === 'disconnected';
             const text = {connected: 'Connected', disconnected: 'Signed out',
-                expired: 'Session expired. Replace cookies.txt to reconnect.'};
-            status.textContent = text[state] + (checked
+                expired: 'Session expired. Replace cookies.txt to reconnect.',
+                unavailable: 'Could not verify YouTube. Public downloads continue.'};
+            const refresh = {active: 'Automatic refresh active',
+                retrying: 'Automatic refresh will retry in about an hour',
+                stopped: 'Automatic refresh stopped'};
+            status.textContent = text[state] + (maintenance ? ' · ' + refresh[maintenance] : '')
+                + (checked
                 ? ' · Last checked ' + new Date(checked * 1000).toLocaleString() : '');
             upload.textContent = absent ? 'Upload cookies.txt' : 'Replace cookies.txt';
             test.hidden = disconnect.hidden = absent;

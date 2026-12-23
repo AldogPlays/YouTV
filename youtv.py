@@ -18,6 +18,7 @@ import downloads
 import library
 import timeline
 import storage
+import youtube_session
 
 
 def generate(root, channels, fetch=False, *, offline=False):
@@ -29,6 +30,8 @@ def _generate(root, channels, fetch, *, offline):
     channels = [channel for channel in channels if channel.get("enabled", True)]
     with closing(library.connect(root)) as db:
         now = int(time.time())
+        if not offline:
+            youtube_session.maintain(now)
         failures = set()
         scanned_sources = set() if offline else library.index(db, channels, now, fetch, failures=failures)
         retiring = storage.cleanup(db, root, channels, now)
