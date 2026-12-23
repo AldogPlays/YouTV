@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Simulated public playlist with two distinguishable audio/video Episodes."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+items = [dict(id=key, title=colour, channel="Smoke", duration=30)
+         for key, colour in [("ABCDEFGHIJK", "red"), ("abcdefghijk", "blue")]]
+if "--flat-playlist" in sys.argv:
+    if "failed" in sys.argv[-1] and "--extractor-args" in sys.argv:
+        sys.exit(1)
+    print(json.dumps(dict(_type="playlist", title="Smoke", entries=[items[int("Blue" in sys.argv[-1])]])))
+else:
+    item = next(i for i in items if sys.argv[-1].endswith(i["id"]))
+    path = Path(sys.argv[sys.argv.index("-o") + 1]).parent / item["id"]
+    path.with_suffix(".info.json").write_text(json.dumps(item))
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "color=" + item["title"] + ":s=320x180:r=25",
+                    "-f", "lavfi", "-i", "sine=frequency=440", "-t", "30",
+                    "-c:v", "libx264", "-g", "50", "-c:a", "aac",
+                    str(path.with_suffix(".mp4"))], check=True)
