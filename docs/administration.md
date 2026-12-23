@@ -13,3 +13,9 @@ openssl x509 -in ./private/cert.pem -noout -fingerprint -sha256
 Replace the pair before expiry (one year for generated certificates) and restart the scheduler. Verify the new fingerprint after replacement.
 
 Open `https://HOST:8410/` and create the single administrator with a unique password of at least 12 characters. Use the same address to sign in later. Sessions expire after 12 hours or a scheduler restart. Sign out on shared devices.
+
+## Optional YouTube session
+
+Public downloads work signed out. To authorize restricted downloads, use Setup or Settings → YouTube. Export cookies for youtube.com only from a signed-in browser as a Netscape cookies.txt file (up to 256 KiB). Treat this file like a password. Verify the administrator certificate before uploading it.
+
+YouTV checks access to the account’s private Watch Later playlist. A failed upload leaves any existing session unchanged. Use **Test connection** to check it again, **Replace cookies.txt** to reconnect, or **Disconnect** to remove the saved session. In-progress transfers can finish with their existing credentials. Disconnecting does not revoke the session at YouTube. Keep the private directory out of configuration backups and broadcaster mounts.

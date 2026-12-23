@@ -1,0 +1,14 @@
+import {youtube} from './youtube.js';
+
+export function settings(view) {
+    for (const [title, render] of [['YouTube', youtube]]) {
+        const section = document.createElement('section');
+        section.className = 'wizard';
+        const heading = document.createElement('h2');
+        heading.textContent = title;
+        const panel = document.createElement('div');
+        section.append(heading, panel);
+        view.append(section);
+        render(panel);
+    }
+}

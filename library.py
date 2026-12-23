@@ -6,9 +6,9 @@ import sqlite3
 import subprocess
 import tempfile
 import time
-import youtube_session
 from pathlib import Path
 import downloads
+import youtube_session
 
 GIB = 1024**3
 YTDLP = ["yt-dlp", "--ignore-config", "--js-runtimes", "node", "--no-progress",
@@ -128,7 +128,8 @@ def fetch(db, root, channel, video, room):
             "download:youtv %(progress.downloaded_bytes)s %(progress.total_bytes)s "
             "%(progress.total_bytes_estimate)s %(progress.speed)s", "--no-playlist", "--abort-on-unavailable-fragments",
             "--limit-rate", "5M", "--merge-output-format", "mkv",
-            "--max-filesize", str(room), "--print-to-file",
+            "--max-filesize", str(room), "--no-simulate", "--print-to-file",
+            # Full info JSON can include cookies. Only stage fields used by store.
             "after_move:%(.{id,title,channel,timestamp,description,duration})j",
             scratch + "/%(id)s.info.json", "-f",
             "bv[height<=1080][height>=900][vcodec^=avc]+ba[acodec^=mp4a]/bv*[height<=1080]+ba/b[height<=1080]", "-o", scratch + "/%(id)s.%(ext)s",
