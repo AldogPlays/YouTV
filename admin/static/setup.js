@@ -1,3 +1,4 @@
+import {youtube} from "./youtube.js";
 import {api} from './api.js';
 
 const endpoint = '/api/onboarding';
@@ -45,6 +46,10 @@ export async function setup(view) {
                 session. You can manage your connection later in <a href="#settings">Settings</a>.</p>`;
             action('Back', 'storage', true);
             action('Skip sign-in', 'channels');
+            const next = view.querySelector('.actions').lastElementChild;
+            const panel = document.createElement('section');
+            stage.append(panel);
+            youtube(panel, connected => next.textContent = connected ? 'Continue' : 'Skip sign-in');
         } else if (step === 'channels') {
             stage.innerHTML = `<h2>Add your first Channel</h2>
                 <p>Choose a number and name, then add a Creator or playlist as a Source.

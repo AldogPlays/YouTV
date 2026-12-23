@@ -4,6 +4,7 @@ import downloads
 import library
 import availability
 import configuration
+import youtube_session
 from . import channels, onboarding
 
 
@@ -13,6 +14,8 @@ def dispatch(root, method, path, query, body):
             channels.change(root, body)
         return channels.listing(root)
 
+    if path == "/api/youtube":
+        return youtube_session.status() if method == "GET" else youtube_session.change(body)
     if method == "GET" and path == "/api/application":
         import application
         return application.status(root)
