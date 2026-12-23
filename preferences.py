@@ -18,10 +18,10 @@ PRESETS = {
 }
 
 
-def volume(root, values):
+def volume(root, values, retained=0):
     free = shutil.disk_usage(root).free
     warning = ""
-    if (values["global_gib"] + values["reserve_gib"]) * library.GIB > free:
+    if max(0, values["global_gib"] * library.GIB - retained) + values["reserve_gib"] * library.GIB > free:
         warning = "The limit and reserve exceed available space. Downloads may pause early."
     return dict(location=str(root.resolve()), free_bytes=free, warning=warning)
 
@@ -30,6 +30,13 @@ def load(root):
     values = configuration.settings(root, "preferences")
     values.pop("step", None)
     return PRESETS["Conservative"] | values
+
+
+def save_storage(root, changes):
+    values = load(root)
+    fields = {k: values[k] for k in PRESETS["Conservative"]}
+    validate(fields | changes)
+    configuration.settings(root, "preferences", changes)
 
 
 def validate(values):
