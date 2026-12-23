@@ -1,10 +1,15 @@
 """Authenticated resource handlers. Return JSON values, raise ValueError for bad input."""
 import availability
 import configuration
-from . import onboarding
+from . import channels, onboarding
 
 
 def dispatch(root, method, path, query, body):
+    if path == "/api/channels":
+        if method == "POST":
+            channels.change(root, body)
+        return channels.listing(root)
+
     if method == "GET" and path == "/api/application":
         import application
         return application.status(root)

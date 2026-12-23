@@ -48,9 +48,11 @@ def validate(channels):
     numbers = set()
     for index, channel in enumerate(channels, 1):
         if not isinstance(channel, dict) or channel.keys() - {
-            "number", "name", "sources", "cache_gib", "height", "freshness"
+            "number", "name", "enabled", "sources", "cache_gib", "height", "freshness"
         }:
             raise ValueError(f"Invalid settings at Channel entry {index}")
+        if type(channel.get("enabled", True)) is not bool:
+            raise ValueError(f"Invalid enabled flag at Channel entry {index}")
         number = channel.get("number")
         if type(number) is not int or not 1 <= number < 2**63:
             raise ValueError(f"Expected a positive Channel number at entry {index}")
@@ -87,18 +89,31 @@ def _store(db, channels):
 def load(root, legacy=Path("channels.toml")):
     """Read the active lineup. Even an empty lineup marks migration complete."""
     with _writer(root) as db:
-        row = db.execute("SELECT value FROM configuration WHERE key='channels'").fetchone()
-        if row:
-            return json.loads(row[0])
-        channels = []
-        if legacy.is_file():
-            data = legacy.read_bytes()
-            if (hashlib.sha256(data).hexdigest() != _BUNDLED
-                    or (root / "current").exists() or any(root.glob("[0-9]*"))
-                    or db.execute("SELECT 1 FROM scans UNION ALL SELECT 1 FROM episodes LIMIT 1").fetchone()):
-                channels = _read(data)
+        return _load(db, root, legacy)
+
+
+@contextmanager
+def edit(root):
+    """Validate and commit one read-modify-write operation on the lineup."""
+    with _writer(root) as db:
+        channels = _load(db, root, Path("channels.toml"))
+        yield channels
         _store(db, channels)
-        return channels
+
+
+def _load(db, root, legacy):
+    row = db.execute("SELECT value FROM configuration WHERE key='channels'").fetchone()
+    if row:
+        return json.loads(row[0])
+    channels = []
+    if legacy.is_file():
+        data = legacy.read_bytes()
+        if (hashlib.sha256(data).hexdigest() != _BUNDLED
+                or (root / "current").exists() or any(root.glob("[0-9]*"))
+                or db.execute("SELECT 1 FROM scans UNION ALL SELECT 1 FROM episodes LIMIT 1").fetchone()):
+            channels = _read(data)
+    _store(db, channels)
+    return channels
 
 
 def save(root, channels):

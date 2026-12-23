@@ -12,7 +12,7 @@ from unittest.mock import patch
 import admin
 
 
-class WebAdministration(unittest.TestCase):
+class AdminServer(unittest.TestCase):
     password = {"password": "long and unique password"}
 
     def setUp(self):
@@ -42,6 +42,7 @@ class WebAdministration(unittest.TestCase):
             self.assertNotIn(self.password["password"], data)
             return response.status, data, response.getheader("Set-Cookie", "")
 
+class WebAdministration(AdminServer):
     def test_first_boot_without_lineup(self):
         status, html, _ = self.request("/")
         self.assertEqual(status, 200)
