@@ -77,6 +77,9 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 }
 .downloads > div:first-child { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px }
 .downloads article { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; padding: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.downloads .controls { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1 }
+.downloads article button { justify-self: end; align-self: center; padding: 4px 10px }
+.downloads h2 { font-size: 16px; margin: 24px 0 10px }
 .downloads article:nth-child(odd) { background: var(--panel) }
 .downloads small { display: block; color: var(--muted); font-size: 13px }
 .downloads progress { display: block; width: 100%; accent-color: var(--accent) }

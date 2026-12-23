@@ -6,7 +6,25 @@ function element(tag, text) {
     return el;
 }
 
-function jobRow(job) {
+const labels = {
+    pause: 'Pause', resume: 'Resume', cancel: 'Cancel', retry: 'Retry now',
+    prioritize: 'High priority', normal: 'Normal priority'
+};
+
+function sourceRow(item, update) {
+    const row = element('article');
+    const source = element('div', item.source);
+    const date = value => new Date(value * 1000).toLocaleString();
+    source.append(element('small', 'Last successful refresh · ' + (item.last ? date(item.last) : 'Never')));
+    const next = element('div', item.requested ? 'Requested' : 'Next · ' + (item.next ? date(item.next) : 'Due'));
+    const button = element('button', 'Refresh now');
+    button.disabled = item.requested;
+    button.onclick = () => update({action: 'refresh', source: item.source});
+    row.append(source, next, button);
+    return row;
+}
+
+function jobRow(job, update) {
     const row = element('article');
     const episode = element('div');
     episode.append(element('strong', job.title || job.video),
@@ -31,7 +49,19 @@ function jobRow(job) {
         detail.textContent = 'Retry ' + new Date(job.retry * 1000).toLocaleString();
     }
     if (job.retries) detail.append(element('small', 'Retries · ' + job.retries));
+    if (job.priority) episode.append(element('small', 'High priority'));
     row.append(episode, state, detail);
+    if (job.actions.length) {
+        const actions = element('div');
+        actions.className = 'controls';
+        for (const action of job.actions) {
+            const button = element('button', labels[action]);
+            button.className = 'secondary';
+            button.onclick = () => update({action, id: job.id});
+            actions.append(button);
+        }
+        row.append(actions);
+    }
     return row;
 }
 
@@ -41,7 +71,8 @@ export async function downloads(view) {
     const error = element('div');
     error.setAttribute('role', 'alert');
     view.className = 'downloads';
-    view.append(tabs, list, error);
+    const sources = element('section');
+    view.append(tabs, error, list, sources);
     let selected = 'queue';
     let data;
     const buttons = {};
@@ -52,9 +83,12 @@ export async function downloads(view) {
             button.textContent = button.dataset.title + ' (' + data[key].length + ')';
         }
         const jobs = data[selected];
-        list.replaceChildren(...jobs.map(jobRow));
+        list.replaceChildren(...jobs.map(job => jobRow(job, update)));
+        sources.replaceChildren(element('h2', 'Source refreshes'),
+            ...data.sources.map(source => sourceRow(source, update)));
+        if (!data.sources.length) sources.append(element('p', 'No enabled Sources.'));
         if (!jobs.length) list.append(element('p', {
-            queue: 'No downloads queued.', history: 'No completed downloads.', failures: 'No failures.'
+            queue: 'No downloads queued.', history: 'No download history.', failures: 'No failures.'
         }[selected]));
     }
     for (const title of ['Queue', 'History', 'Failures']) {
@@ -68,16 +102,24 @@ export async function downloads(view) {
         buttons[key] = button;
         tabs.append(button);
     }
-    async function update() {
+    let generation = 0;
+    let timer;
+    async function update(body) {
         if (!view.isConnected) return;
+        clearTimeout(timer);
+        const request = ++generation;
         try {
-            data = await api('/api/downloads');
+            const result = await api('/api/downloads', body);
+            if (request !== generation) return;
             error.textContent = '';
-            render();
+            if (JSON.stringify(data) !== JSON.stringify(result)) {
+                data = result;
+                render();
+            }
         } catch (err) {
-            error.textContent = err.message;
+            if (request === generation) error.textContent = err.message;
         }
-        if (view.isConnected) setTimeout(update, 2000);
+        if (view.isConnected && request === generation) timer = setTimeout(update, 2000);
     }
     await update();
 }

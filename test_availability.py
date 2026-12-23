@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import json
 from pathlib import Path
 import subprocess
+from test_downloads import SimulatedTransfer
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -40,7 +41,7 @@ class IndependentChannels(unittest.TestCase):
         clock = datetime(2026, 12, 22, hour, tzinfo=UTC)
         probe = {"format": {"duration": "3600"},
                  "streams": [{"codec_type": "audio"}, {"codec_type": "video"}]}
-        with patch("subprocess.run", side_effect=self.downloader), \
+        with patch("subprocess.Popen", SimulatedTransfer), patch("subprocess.run", side_effect=self.downloader), \
              patch("subprocess.check_output", return_value=json.dumps(probe).encode()), \
              patch("time.time", return_value=clock.timestamp()):
             youtv.generate(self.root, channels, fetch=True, offline=offline)

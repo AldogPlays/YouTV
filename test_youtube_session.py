@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from test_downloads import SimulatedTransfer
 from unittest.mock import patch
 
 import test_admin
@@ -91,7 +92,7 @@ class YouTubeSession(test_admin.AdminServer):
                 self.valid = "revoked"
                 self.session({"action": "test"})
             channels.append(dict(number=number, name=video, sources=["https://www.youtube.com/@" + video]))
-            with patch("subprocess.run", side_effect=download), \
+            with patch("subprocess.Popen", SimulatedTransfer), patch("subprocess.run", side_effect=download), \
                  patch("subprocess.check_output", return_value=json.dumps(probe).encode()):
                 youtv.generate(root, channels, fetch=True, offline=False)
             lineup = json.loads((root / "current/lineup.json").read_text())
