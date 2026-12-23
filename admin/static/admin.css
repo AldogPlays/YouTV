@@ -75,6 +75,16 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
     .availability > div { grid-template-columns: 1fr auto }
     .availability span:last-child { grid-column: 1 / -1 }
 }
+.downloads > div:first-child { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px }
+.downloads article { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; padding: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.downloads article:nth-child(odd) { background: var(--panel) }
+.downloads small { display: block; color: var(--muted); font-size: 13px }
+.downloads progress { display: block; width: 100%; accent-color: var(--accent) }
+@media (max-width: 660px) {
+    .downloads article { grid-template-columns: 1fr 1fr }
+    .downloads article > div:first-child { grid-column: 1 / -1 }
+    .downloads button { padding: 6px; font-size: 13px }
+}
 #application { font-size: 13px; margin: -10px 0 16px }
 #application[data-state=failed] { color: #ff9f95 }
 #application[data-state=pending], #application[data-state=saved] { color: var(--accent) }
