@@ -35,7 +35,9 @@ Use the broadcaster's LAN address for HOST. Refresh guide data after a lineup ch
 
 ## Channels and storage
 
-Configure each channel in [channels.toml](channels.toml) with a unique positive number, name and public YouTube sources. Prefer creator videos tabs and playlists you have permission to use. Each channel has independent settings.
+SQLite in the data directory owns the lineup. The first startup imports a custom [channels.toml](channels.toml) once. On a fresh dataset, a missing file or the unmodified bundled example starts an empty lineup. Existing installations with Catalogue entries, Source scans, numbered directories or a published lineup also import the bundled file. Keep the original Channel numbers to preserve Media pools, guide IDs and Airings.
+
+A rejected migration leaves the existing data intact. Correct the reported conflict in the original file and the scheduler will retry. Once configuration is saved, changes to that file have no effect. Use unique positive Channel numbers, names and public YouTube Creator or playlist URLs.
 
 | Setting | Default | Effect |
 | --- | --- | --- |

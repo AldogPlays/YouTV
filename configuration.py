@@ -1,0 +1,106 @@
+"""One-time upgrade and persistent Channel settings."""
+from contextlib import closing, contextmanager
+import hashlib
+import json
+import re
+from pathlib import Path
+import tomllib
+
+import library
+
+
+# The original checkout ships a real two-Channel lineup mounted by Compose.
+_BUNDLED = "09844300177753b20c614cd981ad57d5b1217452716a74d9801f5730d906abb3"
+
+
+@contextmanager
+def _writer(root):
+    with closing(library.connect(root)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS configuration (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        yield db
+
+
+def _read(data):
+    try:
+        document = tomllib.loads(data.decode("utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+        raise ValueError("Invalid TOML in Channel configuration") from None
+    if set(document) != {"channels"}:
+        raise ValueError("Expected a TOML document containing only channels")
+    return document["channels"]
+
+
+def import_toml(root, path):
+    save(root, _read(path.read_bytes()))
+
+
+_SOURCE = re.compile(
+    r"https?://(?:www\.|m\.)?youtube\.com/"
+    r"(?:(?:@[\w.%-]+|(?:channel|user|c)/[\w.%-]+)(?:/videos)?/?"
+    r"|playlist\?list=[A-Za-z0-9_-]+)"
+)
+
+
+def validate(channels):
+    if not isinstance(channels, list):
+        raise ValueError("Expected a list of Channels")
+    numbers = set()
+    for index, channel in enumerate(channels, 1):
+        if not isinstance(channel, dict) or channel.keys() - {
+            "number", "name", "sources", "cache_gib", "height", "freshness"
+        }:
+            raise ValueError(f"Invalid settings at Channel entry {index}")
+        number = channel.get("number")
+        if type(number) is not int or not 1 <= number < 2**63:
+            raise ValueError(f"Expected a positive Channel number at entry {index}")
+        if number in numbers:
+            raise ValueError(f"Duplicate Channel number {number}")
+        numbers.add(number)
+        name = channel.get("name")
+        if not isinstance(name, str) or not name.strip() or not name.isprintable():
+            raise ValueError(f"Channel {number} needs a name")
+        sources = channel.get("sources")
+        if not isinstance(sources, list) or not all(
+            isinstance(source, str) and _SOURCE.fullmatch(source) for source in sources
+        ):
+            raise ValueError(f"Channel {number} needs YouTube Creator or playlist URLs")
+        if len(sources) != len(set(sources)):
+            raise ValueError(f"Duplicate Source for Channel {number}")
+        height = channel.get("height", 1080)
+        if type(height) is not int or height not in (720, 1080):
+            raise ValueError(f"Invalid height for Channel {number}")
+        freshness = channel.get("freshness", 2)
+        if type(freshness) not in (int, float) or not 1 <= freshness <= 10:
+            raise ValueError(f"Invalid freshness for Channel {number}")
+        budget = channel.get("cache_gib", 10)
+        if type(budget) not in (int, float) or not 0 < budget <= 10000:
+            raise ValueError(f"Invalid cache_gib for Channel {number}")
+
+
+def _store(db, channels):
+    validate(channels)
+    db.execute("INSERT OR REPLACE INTO configuration VALUES('channels', ?)",
+               (json.dumps(channels, allow_nan=False),))
+
+
+def load(root, legacy=Path("channels.toml")):
+    """Read the active lineup. Even an empty lineup marks migration complete."""
+    with _writer(root) as db:
+        row = db.execute("SELECT value FROM configuration WHERE key='channels'").fetchone()
+        if row:
+            return json.loads(row[0])
+        channels = []
+        if legacy.is_file():
+            data = legacy.read_bytes()
+            if (hashlib.sha256(data).hexdigest() != _BUNDLED
+                    or (root / "current").exists() or any(root.glob("[0-9]*"))
+                    or db.execute("SELECT 1 FROM scans UNION ALL SELECT 1 FROM episodes LIMIT 1").fetchone()):
+                channels = _read(data)
+        _store(db, channels)
+        return channels
+
+
+def save(root, channels):
+    with _writer(root) as db:
+        _store(db, channels)
