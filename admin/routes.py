@@ -8,9 +8,12 @@ import availability
 import configuration
 import youtube_session
 from . import channels, discovery, health, onboarding, sources
+from . import notifications
 
 
 def dispatch(root, method, path, query, body):
+    if path == "/api/notifications":
+        return notifications.check(root, body if method == "POST" else None)
     if path == "/api/health" and method == "GET":
         return health.status(root)
     if path == "/api/discovery" and method == "POST":

@@ -129,6 +129,9 @@ def run(root, args):
     if args.watch and os.getenv("YOUTV_ADMIN"):
         import admin
         admin.start(root)
+        from admin import notifications
+        from threading import Thread
+        Thread(target=notifications.monitor, args=(root,), daemon=True).start()
     restart = args.watch and (root / "current").exists()
     while True:
         channels = None
