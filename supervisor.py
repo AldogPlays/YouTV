@@ -125,6 +125,22 @@ class Supervisor:
 
 
 class Control(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/health":
+            return self.send_error(404)
+        worker = service.active
+        code = 204
+        if worker and worker.channels:
+            try:
+                with closing(http.client.HTTPConnection("127.0.0.1", worker.port, timeout=1)) as client:
+                    client.request("GET", "/channels.m3u")
+                    with client.getresponse() as response:
+                        code = 200 if response.status == 200 else 503
+            except (OSError, http.client.HTTPException):
+                code = 503
+        self.send_response(code)
+        self.end_headers()
+
     def do_POST(self):
         try:
             if self.path in ("/prepare/feed-a", "/prepare/feed-b"):
