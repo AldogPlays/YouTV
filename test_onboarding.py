@@ -2,9 +2,9 @@
 import json
 import subprocess
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 
 import configuration
-import xml.etree.ElementTree as ET
 
 from test_admin import AdminServer
 from test_availability import PlaybackFixture

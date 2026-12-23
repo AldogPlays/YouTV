@@ -26,7 +26,7 @@ The launcher selects the local Docker client and user socket. The daemon starts 
 
 ## First-run setup
 
-Open the HTTPS administrator address (port 8410 by default) and create the household administrator. Review free space on the mounted data volume, choose a starting preset, then adjust the limits before saving. Zero bandwidth means unlimited. Existing Channel budgets are preserved. Skip YouTube sign-in for public videos. Use Setup to resume or reopen the Jellyfin instructions. Enter the broadcaster host as seen by Jellyfin before copying the feed URLs.
+Open the HTTPS administrator address (port 8410 by default) and create the household administrator. Review free space on the mounted data volume, choose a starting preset, then adjust the limits before saving. Zero bandwidth means unlimited. Existing Channel budgets are preserved. Skip YouTube sign-in for public videos. Create a Channel, preview a Creator or playlist and add it as a Source. Continue to Jellyfin when a Channel is on air. Use Setup to resume or reopen the Jellyfin instructions. Enter the broadcaster host as seen by Jellyfin before copying the feed URLs.
 
 ## Jellyfin
 
@@ -75,4 +75,4 @@ ErsatzTV Next v0.2.11 reads Channel definitions at startup. YouTV checks replace
 
 The portable base Compose file uses software transcoding for incompatible streams. On this laptop .env selects compose.yaml and compose.vaapi.yaml with COMPOSE_FILE. The optional overlay maps /dev/dri/renderD128 for VA-API. Use it only on hosts with a suitable render device. The broadcaster copies compatible H.264 and AAC streams where possible. The scheduler does not need GPU access.
 
-Run `python3 -m unittest -v` with Python 3.11+ and OpenSSL for offline tests.
+Run `python3 -m unittest -v` with Python 3.11+ and OpenSSL for offline tests. See [the isolated first-playback test](smoke/README.md) for a disposable Docker deployment with Jellyfin.
