@@ -4,3 +4,6 @@ data
 .runtime
 .env
 __pycache__
+private
+**/__pycache__
+test_*.py
