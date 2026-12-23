@@ -1,5 +1,6 @@
 """Global storage and download defaults. A zero bandwidth limit means unlimited."""
 import shutil
+import re
 import configuration
 
 import library
@@ -41,3 +42,40 @@ def validate(values):
         raise ValueError("Enter a positive storage limit and a Channel budget up to 10000 GiB.")
     if type(values["concurrency"]) is not int or not 1 <= values["concurrency"] <= 32:
         raise ValueError("Choose between 1 and 32 concurrent transfers.")
+
+
+POLICY = dict(concurrency=1, bandwidth_mib=5, quality=1080, scan_hours=12,
+              auto_retry=True, window_start="", window_end="")
+
+
+def policy(root, changes=None):
+    values = POLICY | load(root)
+    if changes is not None:
+        if not isinstance(changes, dict) or changes.keys() - POLICY.keys():
+            raise ValueError("Unknown download setting.")
+        values.update(changes)
+        validate({k: values[k] for k in PRESETS["Conservative"]})
+        if type(values["quality"]) is not int or values["quality"] not in (480, 720, 1080, 1440, 2160):
+            raise ValueError("Choose a supported download resolution.")
+        if type(values["scan_hours"]) is not int or not 1 <= values["scan_hours"] <= 168:
+            raise ValueError("Set the Source interval between 1 and 168 hours.")
+        if type(values["auto_retry"]) is not bool:
+            raise ValueError("Choose whether to retry failed downloads.")
+        start, end = values["window_start"], values["window_end"]
+        if (start, end) != ("", "") and (start == end or not all(
+                isinstance(t, str) and re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", t)
+                for t in (start, end))):
+            raise ValueError("Choose different start and end times, or clear both for all day.")
+        configuration.settings(root, "preferences", changes)
+    return {k: values[k] for k in POLICY}
+
+
+def window_delay(values, now):
+    """Seconds until admissions reopen, using the same UTC clock as the guide."""
+    start, end = values["window_start"], values["window_end"]
+    if not start:
+        return 0
+    def seconds(value):
+        return int(value[:2]) * 3600 + int(value[3:]) * 60
+    elapsed = (now - seconds(start)) % 86400
+    return 0 if elapsed < (seconds(end) - seconds(start)) % 86400 else 86400 - elapsed

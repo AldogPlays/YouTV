@@ -17,7 +17,7 @@ def review(root, body=None):
         changes = {**changes, "step": step}
     saved = configuration.settings(root, "preferences", changes)
     step = saved.pop("step", "storage")
-    values = preferences.PRESETS["Conservative"] | saved
+    values = {k: saved.get(k, v) for k, v in preferences.PRESETS["Conservative"].items()}
     if channels and step == "channels":
         step = "jellyfin"
     channels = [dict(number=c["number"], name=c["name"], cache_gib=c.get("cache_gib", 10))
