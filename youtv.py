@@ -14,6 +14,7 @@ import availability
 import broadcast
 import configuration
 import deletion
+import downloads
 import library
 import timeline
 import storage
@@ -119,7 +120,9 @@ def run(root, args):
             break
         deadline = time.monotonic() + delay
         while time.monotonic() < deadline:
-            time.sleep(2)
+            if downloads.wake.wait(2):
+                downloads.wake.clear()
+                break
             try:
                 if configuration.load(root) != channels:
                     break

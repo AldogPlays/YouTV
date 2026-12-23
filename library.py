@@ -40,7 +40,7 @@ def connect(root):
         CREATE TABLE IF NOT EXISTS withdrawn (channel INTEGER, video TEXT, finish REAL,
             PRIMARY KEY(channel, video));
     """)
-    db.executescript(downloads.SCHEMA)
+    downloads.initialize(db)
     return db
 
 
@@ -80,7 +80,8 @@ def index(db, channels, now, force=False, *, failures=None):
     scanned_sources = set()
     for source in dict.fromkeys(s for c in channels for s in c["sources"]):
         last = db.execute("SELECT checked FROM scans WHERE source=?", (source,)).fetchone()
-        if not force and last and now - last[0] < 12 * 3600:
+        requested = db.execute("SELECT 1 FROM refresh_requests WHERE source=?", (source,)).fetchone()
+        if not force and not requested and last and now - last[0] < downloads.REFRESH_INTERVAL:
             continue
         try:
             scan(db, source, now)
@@ -89,6 +90,8 @@ def index(db, channels, now, force=False, *, failures=None):
             if failures is not None:
                 failures.add(source)
             print(f"Refresh failed for {source}: {error}. Keeping the catalogue.", flush=True)
+        with db:
+            db.execute("DELETE FROM refresh_requests WHERE source=?", (source,))
     return scanned_sources
 
 
@@ -104,7 +107,7 @@ def inspect_video(path):
     return duration
 
 
-def store(db, root, path, info, channel, room):
+def store(db, root, path, info, channel, room, *, claimed=False):
     video = info["id"]
     if not ID.fullmatch(video) or path.stem != video:
         raise ValueError("unexpected video ID")
@@ -117,8 +120,11 @@ def store(db, root, path, info, channel, room):
     storage.check_promotion(db, root, size)
     target = root / "media" / path.name
     target.parent.mkdir(exist_ok=True)
-    path.replace(target)
     with db:
+        db.execute("BEGIN IMMEDIATE")
+        if claimed:
+            downloads.check_active(db, video)
+        path.replace(target)
         db.execute("""INSERT OR REPLACE INTO episodes
           (video,title,creator,published,duration,description,file,bytes,added)
           VALUES(?,?,?,?,?,?,?,?,?)""", (video, info.get("title") or video, info.get("channel"),
@@ -151,7 +157,7 @@ def fetch(db, root, channel, video, room):
                      if p.suffix in {".webm", ".mp4", ".mkv", ".mov"} and p.stem == video), None)
         if not path:
             raise ValueError("size limit or unavailable")
-        store(db, root, path, json.loads(path.with_suffix(".info.json").read_text()), channel, room)
+        store(db, root, path, json.loads(path.with_suffix(".info.json").read_text()), channel, room, claimed=True)
 
 
 def members(db, channel):
@@ -182,7 +188,9 @@ def select_work(db, channel, now, *, fill=True):
     choices = {}
     for source in channel["sources"]:
         rows = db.execute("""SELECT e.* FROM episodes e JOIN sources s USING(video)
-            WHERE source=? AND retry<=? AND video NOT IN (SELECT video FROM pool WHERE channel=?)
+            WHERE source=? AND retry<=?
+            AND video NOT IN (SELECT video FROM downloads WHERE state IN ('paused','cancelled'))
+            AND video NOT IN (SELECT video FROM pool WHERE channel=?)
             ORDER BY published DESC, video""", (source, now, number)).fetchall()
         if rows:
             choices[source] = rows
@@ -207,6 +215,8 @@ def select_work(db, channel, now, *, fill=True):
 
 def plan(db, root, channels, now, scanned_sources):
     downloads.recover(db, root)
+    # Keep a resume or retry from racing reconciliation of obsolete work.
+    db.execute("BEGIN IMMEDIATE")
     plans = {}
     for channel in channels:
         number = channel["number"]
@@ -227,7 +237,7 @@ def refresh(db, root, channel, protected, now, picks=None):
     if picks is None:
         picks = select_work(db, channel, now)
         downloads.enqueue(db, {number: [r for r in picks if not intact_media(root, r)]}, now)
-    for selected in picks:
+    for selected in downloads.ordered(db, picks):
         row = db.execute("SELECT * FROM episodes WHERE video=? AND retry<=?",
                          (selected["video"], now)).fetchone()
         if not row:
@@ -255,11 +265,14 @@ def refresh(db, root, channel, protected, now, picks=None):
                 if reason:
                     print(f"Channel {number}: deferring {key}. {reason}", flush=True)
                     continue
-                downloads.transition(db, key, "active", now)
+                if not downloads.transition(db, key, "active", now):
+                    continue
                 fetch(db, root, number, key, maximum)
             room -= db.execute("SELECT bytes FROM episodes WHERE video=?", (key,)).fetchone()[0]
         except storage.Deferred:
             downloads.transition(db, key, "pending", now)
+        except downloads.Stopped:
+            continue
         except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, OverflowError) as error:
             safe = {"age restricted", "sign-in required", "download failed", "unexpected video ID",
                     "cache limit", "size limit or unavailable", "incomplete download",
@@ -268,17 +281,22 @@ def refresh(db, root, channel, protected, now, picks=None):
             print(f"Channel {number}: skipped {key}: {reason}", flush=True)
             delay = 30 * 86400 if reason == "age restricted" else 86400
             with db:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    downloads.check_active(db, key)
+                except downloads.Stopped:
+                    continue
                 db.execute("UPDATE episodes SET retry=?, failure=? WHERE video=?",
                            (now + delay, reason, key))
                 downloads.transition(db, key, "failed", now)
 
 
-def playable(db, root, channel):
+def playable(db, root, channel, protected=()):
     result = {}
     allowed = {row[0] for source in channel["sources"] for row in db.execute(
         "SELECT video FROM sources WHERE source=?", (source,))}
     for row in members(db, channel["number"]):
-        if row["video"] not in allowed:
+        if row["video"] not in allowed and row["video"] not in protected:
             continue
         if not intact_media(root, row):
             with db:
@@ -287,7 +305,7 @@ def playable(db, root, channel):
             continue
         video = row["video"]
         path = root / "media" / row["file"]
-        result[video] = dict(row, path=str(path.absolute()),
+        result[video] = dict(row, path=str(path.absolute()), published_only=video not in allowed,
                              url=f"https://www.youtube.com/watch?v={video}",
                              thumbnail=f"https://i.ytimg.com/vi/{video}/maxresdefault.jpg")
     # Stop extending the oldest file near capacity. Honour all published
@@ -303,10 +321,10 @@ def playable(db, root, channel):
 
 
 def prepare_pool(db, root, channel, protected, now, scanned_sources, *, offline, picks=None):
-    videos = playable(db, root, channel)
+    videos = playable(db, root, channel, protected)
     if not offline and (picks or not videos or scanned_sources.intersection(channel["sources"])):
         refresh(db, root, channel, protected, now, picks or None)
-        videos = playable(db, root, channel)
+        videos = playable(db, root, channel, protected)
     return videos
 
 

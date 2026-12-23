@@ -6,12 +6,14 @@ import library
 import availability
 import configuration
 import youtube_session
-from . import channels, onboarding
+from . import channels, onboarding, sources
 
 
 def dispatch(root, method, path, query, body):
     if method == "POST" and path == "/api/channels/deletion":
         return channels.deletion(root, body)
+    if path == "/api/sources" and method == "POST":
+        return sources.change(root, body)
     if path == "/api/channels":
         if method == "POST":
             channels.change(root, body)
@@ -32,7 +34,11 @@ def dispatch(root, method, path, query, body):
     if method == "GET" and path == "/api/storage":
         with closing(library.connect(root)) as db:
             return storage.report(db, root, configuration.load(root))
-    if method == "GET" and path == "/api/downloads":
+    if path == "/api/downloads" and method in ("GET", "POST"):
+        enabled_sources = dict.fromkeys(s for c in configuration.load(root) if c.get("enabled", True)
+                                for s in c["sources"])
         with closing(library.connect(root)) as db:
-            return downloads.activity(db)
+            if method == "POST":
+                downloads.change(db, body, enabled_sources)
+            return downloads.activity(db, enabled_sources)
     raise LookupError(path)

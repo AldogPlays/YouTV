@@ -77,6 +77,9 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 }
 .downloads > div:first-child { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px }
 .downloads article { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; padding: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.downloads .controls { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1 }
+.downloads article button { justify-self: end; align-self: center; padding: 4px 10px }
+.downloads h2 { font-size: 16px; margin: 24px 0 10px }
 .downloads article:nth-child(odd) { background: var(--panel) }
 .downloads small { display: block; color: var(--muted); font-size: 13px }
 .downloads progress { display: block; width: 100%; accent-color: var(--accent) }
@@ -118,3 +121,8 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 .deletion button.secondary { color: #ffafa6 }
 .deletion .channel-actions button.secondary { color: var(--muted) }
 .deletion button:not(.secondary) { background: #ff9f95; color: #300c09 }
+.sources .channel-actions { padding: 8px 0 }
+.sources .channel-actions span, .sources .channel-actions strong { flex: 1; min-width: 100px }
+.sources img { width: 64px; height: 48px; object-fit: cover; border-radius: 4px }
+.sources form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin: 14px 0 }
+.channel-split .sources form label { margin: 0; flex: 1; min-width: min(100%, 230px) }
