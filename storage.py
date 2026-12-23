@@ -71,6 +71,14 @@ def report(db, root, channels):
                 reclaim_bytes=max(0, shortage))
 
 
+def review(db, root, channels):
+    values = preferences.load(root)
+    fields = {k: values[k] for k in preferences.PRESETS["Conservative"]}
+    usage = report(db, root, channels)
+    return dict(usage, preferences=fields, presets=preferences.PRESETS,
+                **preferences.volume(root, fields, usage["physical_bytes"]))
+
+
 def required(row, limit, global_limit):
     # Before the first transfer flat playlist metadata rarely gives a size.
     estimate = min(library.GIB, max(1, min(limit, global_limit) // 4))

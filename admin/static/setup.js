@@ -74,28 +74,29 @@ export async function setup(view) {
     draw();
 }
 
-export function storageForm(stage, state, submit) {
+export function storageForm(stage, state, submit, setupMode = true) {
     const free = state.free_bytes / 1024 ** 3;
-    stage.innerHTML = `<h2>Storage and downloads</h2>
+    stage.innerHTML = `${setupMode ? '<h2>Storage and downloads</h2>' : ''}
         <p><strong>${free.toFixed(2)} GiB available</strong> on <code></code></p>
         <p class="existing"></p>
         <form>
             <div class="presets"></div>
             <div class="fields">
                 <label>Global storage limit (GiB)<input name="global_gib" min="0.001"></label>
-                <label>New Channel budget (GiB)<input name="cache_gib" min="0.001" max="10000"></label>
+                <label>Default Channel budget (GiB)<input name="cache_gib" min="0.001" max="10000"></label>
                 <label>Free-space reserve (GiB)<input name="reserve_gib"></label>
                 <label>Concurrent transfers<input name="concurrency" min="1" max="32" step="1"></label>
                 <label>Bandwidth (MiB/s, 0 for unlimited)<input name="bandwidth_mib"></label>
             </div>
             <p role="status"></p>
-            <button type="submit">Save and continue</button>
+            <button type="submit">${setupMode ? 'Save and continue' : 'Save storage settings'}</button>
         </form>`;
     stage.querySelector('code').textContent = state.location;
-    if (state.channels.length) {
-        stage.querySelector('.existing').textContent =
-            'Existing Channel budgets stay unchanged. ' + state.channels.map(channel =>
-                `${channel.name} · ${channel.cache_gib} GiB`).join(', ');
+    stage.querySelector('.existing').textContent =
+        'The default budget applies to Channels without an override. Individual Channel budgets are preserved.';
+    if (setupMode && state.channels.length) {
+        stage.querySelector('.existing').textContent += ' ' + state.channels.map(channel =>
+            `${channel.name} · ${channel.cache_gib} GiB`).join(', ');
     }
     const form = stage.querySelector('form');
     const inputs = [...form.querySelectorAll('input')];
@@ -115,7 +116,7 @@ export function storageForm(stage, state, submit) {
             button.setAttribute('aria-pressed', inputs.every(i => current[i.name] === preset[i.name]));
         }
         form.querySelector('[role=status]').textContent =
-            current.global_gib + current.reserve_gib > free
+            Math.max(0, current.global_gib - (state.physical_bytes || 0) / 1024 ** 3) + current.reserve_gib > free
                 ? 'The limit and reserve exceed available space. Downloads may pause early.' : '';
     }
     function fill(settings) {

@@ -1,5 +1,13 @@
 import {api} from './api.js';
 
+export function shareTransfers(panel, changes) {
+    const detail = {};
+    for (const key of ['concurrency', 'bandwidth_mib']) {
+        if (key in changes) detail[key] = changes[key];
+    }
+    if (Object.keys(detail).length) panel.dispatchEvent(new CustomEvent('transferschange', {bubbles: true, detail}));
+}
+
 export async function downloadSettings(panel) {
     const path = '/api/download-settings';
     panel.innerHTML = `<form hidden>
@@ -30,14 +38,21 @@ export async function downloadSettings(panel) {
     const status = panel.querySelector('[role=status]');
     const error = panel.querySelector('[role=alert]');
     const button = form.querySelector('button');
+    let values;
     try {
-        const values = await api(path);
+        values = await api(path);
         for (const [key, value] of Object.entries(values)) form.elements[key].value = value;
         form.hidden = false;
     } catch (err) {
         error.textContent = err.message;
         return;
     }
+    panel.parentElement.parentElement.addEventListener('transferschange', event => {
+        if (event.target === panel) return;
+        for (const [key, value] of Object.entries(event.detail)) {
+            values[key] = form.elements[key].value = value;
+        }
+    });
     form.oninput = () => { status.textContent = ''; };
     form.onsubmit = async event => {
         event.preventDefault();
@@ -48,7 +63,10 @@ export async function downloadSettings(panel) {
         error.textContent = '';
         status.textContent = 'Saving…';
         try {
-            await api(path, body);
+            const changes = Object.fromEntries(Object.entries(body).filter(([k, v]) => values[k] !== v));
+            await api(path, changes);
+            Object.assign(values, changes);
+            shareTransfers(panel, changes);
             status.textContent = 'Download settings saved. Changes apply on the next scheduler cycle.';
         } catch (err) {
             error.textContent = err.message;

@@ -37,9 +37,12 @@ def dispatch(root, method, path, query, body):
     if method == "GET" and path == "/api/population":
         with closing(library.connect(root)) as db:
             return library.population(db, root, configuration.load(root))
-    if method == "GET" and path == "/api/storage":
+    if path == "/api/storage":
+        if method == "POST":
+            preferences.save_storage(root, body)
+            downloads.wake.set()
         with closing(library.connect(root)) as db:
-            return storage.report(db, root, configuration.load(root))
+            return storage.review(db, root, configuration.load(root))
     if path == "/api/download-settings":
         values = preferences.policy(root, body if method == "POST" else None)
         if method == "POST":

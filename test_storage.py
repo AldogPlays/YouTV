@@ -9,10 +9,50 @@ from test_downloads import TransferFixture
 
 
 class Storage(TransferFixture):
-    def usage(self):
-        status, body, _ = self.request("/api/storage", cookie=self.cookie)
+    def usage(self, changes=None):
+        status, body, _ = self.request("/api/storage", changes, self.cookie)
         self.assertEqual(status, 200)
         return json.loads(body)
+
+    def test_storage_presets_show_real_space_and_default_to_conservative(self):
+        with patch("shutil.disk_usage", return_value=SimpleNamespace(free=45 * GIB)):
+            state = self.usage()
+        self.assertEqual(state["free_bytes"], 45 * GIB)
+        self.assertIn("exceed", state["warning"])
+        self.assertEqual(state["preferences"], dict(global_gib=30, cache_gib=10, reserve_gib=20,
+                                                    concurrency=1, bandwidth_mib=5))
+        self.assertEqual(state["presets"]["Conservative"], state["preferences"])
+        self.assertEqual(state["presets"]["Balanced"], dict(global_gib=100, cache_gib=25, reserve_gib=20,
+                                                           concurrency=2, bandwidth_mib=10))
+        self.assertEqual(state["presets"]["Large NAS"], dict(global_gib=1024, cache_gib=100, reserve_gib=20,
+                                                            concurrency=3, bandwidth_mib=0))
+
+    def test_custom_nas_persists_and_only_inherited_budgets_follow_it(self):
+        legacy = self.root / "channels.toml"
+        legacy.write_text("""
+[[channels]]
+number = 101
+name = "Imported"
+sources = []
+cache_gib = 23
+[[channels]]
+number = 102
+name = "Inherited"
+sources = []
+""")
+        configuration.import_toml(self.data, legacy)
+        self.request("/api/download-settings", {"quality": 720}, self.cookie)
+        nas = dict(self.usage()["presets"]["Large NAS"], global_gib=900, reserve_gib=80)
+        self.usage(nas)
+        self.server.shutdown()
+        self.server.server_close()
+        self.start()
+        self.cookie = self.request("/api/login", self.password)[2].split(";")[0]
+        state = self.usage()
+        self.assertEqual(state["preferences"], nas)
+        self.assertEqual([c["budget_bytes"] for c in state["channels"]], [23 * GIB, 100 * GIB])
+        policy = json.loads(self.request("/api/download-settings", cookie=self.cookie)[1])
+        self.assertEqual((policy["concurrency"], policy["bandwidth_mib"], policy["quality"]), (3, 0, 720))
 
     def test_shared_usage_and_independent_budgets(self):
         configuration.settings(self.data, "preferences", {"cache_gib": 12})
@@ -47,7 +87,7 @@ class Storage(TransferFixture):
         self.generate()
         guides = [self.data / f"current/xmltv/youtv.{n}.xml" for n in (101, 102)]
         published = [g.read_bytes() for g in guides]
-        configuration.settings(self.data, "preferences", {"global_gib": 7 / GIB})
+        self.usage({"global_gib": 7 / GIB})
         self.generate(offline=True)
         self.assertEqual([g.read_bytes() for g in guides], published)
         self.assertEqual(self.usage()["physical_bytes"], 14)
@@ -87,7 +127,7 @@ class Storage(TransferFixture):
         self.channels[1]["cache_gib"] = 5
         configuration.save(self.data, self.channels)
         self.generate()
-        configuration.settings(self.data, "preferences", {"cache_gib": 7 / GIB})
+        self.usage({"cache_gib": 7 / GIB})
         self.generate(offline=True)
         self.assertIn("published", self.usage()["cleanup"])
         self.clock += 25 * 3600
