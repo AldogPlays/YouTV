@@ -53,6 +53,21 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
     nav svg { width: 15px; height: 15px }
     main { padding: 16px 12px }
 }
+
+.wizard { max-width: 690px; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: clamp(14px, 3vw, 24px); overflow-wrap: anywhere }
+.wizard h2 { font-size: 18px; margin: 4px 0 12px }
+.wizard small, .wizard a, #setup-link { color: var(--accent) }
+#setup-link { float: right; padding: 4px 0 }
+#setup-link[aria-current] { display: none }
+.wizard strong { color: #edf2f7 }
+.wizard input { display: block; width: 100%; margin-top: 5px }
+.wizard .presets, .wizard .actions, .wizard .feeds div { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 16px }
+.wizard .feeds label { flex: 1; min-width: 130px }
+.wizard .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 14px; margin-top: 20px }
+.wizard [aria-pressed=true] { color: var(--accent); border-color: currentColor; background: #203948 }
+.wizard [role=status] { color: #f2ca79 }
+.wizard .actions:empty { display: none }
+
 .availability > div { display: grid; grid-template-columns: 1fr 7em 2fr; gap: 10px; padding: 10px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
 .availability span { color: var(--accent) }
 .availability span:last-child { color: var(--muted) }
@@ -70,3 +85,6 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
     .downloads article > div:first-child { grid-column: 1 / -1 }
     .downloads button { padding: 6px; font-size: 13px }
 }
+#application { font-size: 13px; margin: -10px 0 16px }
+#application[data-state=failed] { color: #ff9f95 }
+#application[data-state=pending], #application[data-state=saved] { color: var(--accent) }

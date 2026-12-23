@@ -1,6 +1,8 @@
 """Publish a complete generation of guide, channel definitions and playout."""
 from datetime import datetime
 import json
+import http.client
+from contextlib import closing
 import os
 import shutil
 import xml.etree.ElementTree as ET
@@ -56,8 +58,11 @@ def channel_files(root, channel, videos, rows):
                                 video=dict(mode="copy", copy_formats=["h264"], format="h264", width=width,
                                            accel=os.getenv("YOUTV_ACCEL"), vaapi_device="/dev/dri/renderD128",
                                            height=height, bitrate_kbps=bitrate, buffer_kbps=2*bitrate)))
-    return dict(number=number, name=channel["name"], group="YouTV", tvg_id=tvg,
-                config=f"./{number}/channel.json")
+    entry = dict(number=number, name=channel["name"], group=channel.get("group") or "YouTV",
+                 tvg_id=tvg, config=f"./{number}/channel.json")
+    if channel.get("logo_url"):
+        entry["logo"] = channel["logo_url"]
+    return entry
 
 
 def publish_lineup(root, plans, *, statuses=None):
@@ -77,9 +82,24 @@ def publish_lineup(root, plans, *, statuses=None):
              output=dict(folder=os.getenv("YOUTV_HLS", "/tmp")), xmltv=dict(folder=str(root.absolute() / "current/xmltv")))
     for c in lineup:
         ET.parse(slot / "xmltv" / (c["tvg_id"] + ".xml"))
+    address = os.getenv("YOUTV_BROADCASTER")
+    if address:
+        notify(address, "/prepare/" + slot.name)
     if statuses is not None:
         publish(slot / "availability.json", json.dumps(statuses))
     link = root / ".next"
     link.unlink(missing_ok=True)
     link.symlink_to(slot.name, target_is_directory=True)
     link.replace(current)
+    if address:
+        notify(address, "/commit")
+
+
+def notify(address, path):
+    with closing(http.client.HTTPConnection(address, timeout=20)) as client:
+        try:
+            client.request("POST", path)
+            if client.getresponse().status != 204:
+                raise OSError("Broadcaster rejected the staged lineup")
+        except http.client.HTTPException as exc:
+            raise OSError("Broadcaster unavailable") from exc

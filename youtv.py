@@ -7,7 +7,9 @@ import os
 import sqlite3
 from pathlib import Path
 import time
+import xml.etree.ElementTree as ET
 
+import application
 import availability
 import broadcast
 import configuration
@@ -16,6 +18,11 @@ import timeline
 
 
 def generate(root, channels, fetch=False, *, offline=False):
+    with application.applying(root, channels):
+        return _generate(root, channels, fetch, offline=offline)
+
+
+def _generate(root, channels, fetch, *, offline):
     channels = [channel for channel in channels if channel.get("enabled", True)]
     with closing(library.connect(root)) as db:
         now = int(time.time())
@@ -77,13 +84,12 @@ def run(root, args):
         admin.start(root)
     restart = args.watch and (root / "current").exists()
     while True:
+        channels = None
+        delay = 3600
         try:
             channels = configuration.load(root)
-            if not channels:
-                if not args.watch:
-                    break
-                time.sleep(5)
-                continue
+            if not channels and not args.watch and not (root / "current").exists():
+                break
             if restart:
                 restart = False
                 try:
@@ -95,16 +101,22 @@ def run(root, args):
             generate(root, channels, args.fetch)
             if ready := os.getenv("YOUTV_READY"):
                 Path(ready).touch()
-        except (RuntimeError, OSError, ValueError) as exc:
+            args.fetch = False
+        except (RuntimeError, OSError, ValueError, sqlite3.Error, ET.ParseError) as exc:
             if not args.watch:
                 raise SystemExit(str(exc))
-            print(f"{exc} Retrying in five minutes.", flush=True)
-            time.sleep(300)
-            continue
+            delay = 30
+            print(f"{exc} Retrying in {delay} seconds.", flush=True)
         if not args.watch:
             break
-        args.fetch = False
-        time.sleep(3600)
+        deadline = time.monotonic() + delay
+        while time.monotonic() < deadline:
+            time.sleep(2)
+            try:
+                if configuration.load(root) != channels:
+                    break
+            except (ValueError, sqlite3.Error, OSError):
+                continue
 
 
 if __name__ == "__main__":
