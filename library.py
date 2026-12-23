@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+import youtube_session
 from pathlib import Path
 
 GIB = 1024**3
@@ -117,10 +118,12 @@ def store(db, root, path, info, channel, room):
 
 
 def fetch(db, root, channel, video, room):
-    with tempfile.TemporaryDirectory(dir=root) as scratch:
-        result = subprocess.run(YTDLP + ["--no-playlist", "--abort-on-unavailable-fragments",
+    with tempfile.TemporaryDirectory(dir=root) as scratch, youtube_session.download_options() as options:
+        result = subprocess.run(YTDLP + options + ["--no-playlist", "--abort-on-unavailable-fragments",
             "--limit-rate", "5M", "--merge-output-format", "mkv",
-            "--max-filesize", str(room), "--write-info-json", "-f",
+            "--max-filesize", str(room), "--print-to-file",
+            "after_move:%(.{id,title,channel,timestamp,description,duration})j",
+            scratch + "/%(id)s.info.json", "-f",
             "bv[height<=1080][height>=900][vcodec^=avc]+ba[acodec^=mp4a]/bv*[height<=1080]+ba/b[height<=1080]", "-o", scratch + "/%(id)s.%(ext)s",
             "--", "https://www.youtube.com/watch?v=" + video],
             text=True, capture_output=True, timeout=3600)
