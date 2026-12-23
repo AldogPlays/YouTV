@@ -12,7 +12,7 @@ from unittest.mock import patch
 import admin
 
 
-class WebAdministration(unittest.TestCase):
+class AdminServer(unittest.TestCase):
     password = {"password": "long and unique password"}
 
     def setUp(self):
@@ -42,6 +42,7 @@ class WebAdministration(unittest.TestCase):
             self.assertNotIn(self.password["password"], data)
             return response.status, data, response.getheader("Set-Cookie", "")
 
+class WebAdministration(AdminServer):
     def test_first_boot_without_lineup(self):
         status, html, _ = self.request("/")
         self.assertEqual(status, 200)
@@ -86,6 +87,49 @@ class WebAdministration(unittest.TestCase):
         self.assertIn("Sign in", self.request("/")[1])
         for path in ("/channels.m3u", "/xmltv.xml", "/private/key.pem", "/../administrator"):
             self.assertEqual(self.request(path, cookie=cookie)[0], 404)
+
+    def test_saved_lineup_is_distinct_from_published_guide(self):
+        import configuration
+        import youtv
+
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        root = self.root / "data"
+        configuration.save(root, [])
+
+        def state():
+            code, data, _ = self.request("/api/application", cookie=cookie)
+            self.assertEqual(code, 200)
+            return json.loads(data)["state"]
+
+        self.assertEqual(state(), "saved")
+        youtv.generate(root, [])
+        self.assertEqual(state(), "applied")
+        configuration.save(root, [dict(number=101, name="One", sources=[])])
+        self.assertEqual(state(), "saved")
+        with self.assertRaises(ValueError):
+            configuration.save(root, [dict(number=0, name="Invalid", sources=[])])
+        self.assertEqual(state(), "saved")
+
+    def test_unreachable_broadcaster_retains_last_publication(self):
+        import configuration
+        import youtv
+        import socket
+
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        root = self.root / "data"
+        configuration.save(root, [])
+        youtv.generate(root, [])
+        import broadcast
+        broadcast.publish_lineup(root, [(dict(number=101, name="First"), {}, [])])
+        original = (root / "current/lineup.json").read_text()
+        with socket.socket() as closed:
+            closed.bind(("127.0.0.1", 0))
+            address = f"127.0.0.1:{closed.getsockname()[1]}"
+            with patch.dict(os.environ, YOUTV_BROADCASTER=address), self.assertRaises(OSError):
+                youtv.generate(root, [])
+        self.assertEqual((root / "current/lineup.json").read_text(), original)
+        self.assertEqual(json.loads(self.request("/api/application", cookie=cookie)[1])["state"],
+                         "failed")
 
     def test_review_volume_before_selecting_setup_preset(self):
         cookie = self.request("/api/setup", self.password)[2].split(";")[0]
@@ -174,3 +218,45 @@ class WebAdministration(unittest.TestCase):
         self.assertEqual(failed["state"], "failed")
         self.assertIn("refresh", failed["cause"])
         self.assertEqual(failed["playable"], 0)
+
+    def test_watcher_applies_saved_changes_without_restart(self):
+        import configuration
+        import subprocess
+        import sys
+        import time
+
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        root = self.root / "data"
+        configuration.save(root, [])
+        process = subprocess.Popen([sys.executable, str(Path("youtv.py").resolve()), "--watch"],
+                                   cwd=self.root)
+
+        def wait_for_publication():
+            for _ in range(40):
+                state = json.loads(self.request("/api/application", cookie=cookie)[1])
+                if state["state"] == "applied":
+                    return
+                time.sleep(.1)
+            self.fail(f"Watcher left configuration {state}")
+
+        try:
+            wait_for_publication()
+            configuration.save(root, [dict(number=101, name="First", sources=[])])
+            wait_for_publication()
+            configuration.save(root, [])
+            wait_for_publication()
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
+    def test_removing_published_channel_prompts_jellyfin_refresh(self):
+        import broadcast
+        import configuration
+        import youtv
+
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        root = self.root / "data"
+        configuration.save(root, [])
+        broadcast.publish_lineup(root, [(dict(number=101, name="Previous"), {}, [])])
+        youtv.generate(root, [])
+        self.assertTrue(json.loads(self.request("/api/application", cookie=cookie)[1])["refresh"])

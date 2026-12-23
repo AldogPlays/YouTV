@@ -8,6 +8,7 @@ import tempfile
 import time
 import youtube_session
 from pathlib import Path
+import downloads
 
 GIB = 1024**3
 YTDLP = ["yt-dlp", "--ignore-config", "--js-runtimes", "node", "--no-progress",
@@ -32,6 +33,7 @@ def connect(root):
         CREATE TABLE IF NOT EXISTS pool (
             channel INTEGER, video TEXT, PRIMARY KEY(channel,video));
     """)
+    db.executescript(downloads.SCHEMA)
     return db
 
 
@@ -115,18 +117,22 @@ def store(db, root, path, info, channel, room):
           info.get("timestamp"), duration, (info.get("description") or "")[:600],
           target.name, size, int(time.time())))
         db.execute("INSERT OR IGNORE INTO pool VALUES(?,?)", (channel, video))
+        downloads.transition(db, video, "completed", int(time.time()))
 
 
 def fetch(db, root, channel, video, room):
-    with tempfile.TemporaryDirectory(dir=root) as scratch, youtube_session.download_options() as options:
-        result = subprocess.run(YTDLP + options + ["--no-playlist", "--abort-on-unavailable-fragments",
+    with (tempfile.TemporaryDirectory(dir=root, prefix=".youtv-transfer-") as scratch,
+          youtube_session.download_options() as options):
+        result = downloads.transfer(db, video, Path(scratch), YTDLP + options + [
+            "--progress", "--newline", "--progress-template",
+            "download:youtv %(progress.downloaded_bytes)s %(progress.total_bytes)s "
+            "%(progress.total_bytes_estimate)s %(progress.speed)s", "--no-playlist", "--abort-on-unavailable-fragments",
             "--limit-rate", "5M", "--merge-output-format", "mkv",
             "--max-filesize", str(room), "--print-to-file",
             "after_move:%(.{id,title,channel,timestamp,description,duration})j",
             scratch + "/%(id)s.info.json", "-f",
             "bv[height<=1080][height>=900][vcodec^=avc]+ba[acodec^=mp4a]/bv*[height<=1080]+ba/b[height<=1080]", "-o", scratch + "/%(id)s.%(ext)s",
-            "--", "https://www.youtube.com/watch?v=" + video],
-            text=True, capture_output=True, timeout=3600)
+            "--", "https://www.youtube.com/watch?v=" + video])
         if result.returncode:
             text = result.stderr.lower()
             reason = "age restricted" if "confirm your age" in text or "age-restricted" in text else (
@@ -161,11 +167,9 @@ def intact_media(root, row):
     return path.is_file() and path.stat().st_size == row["bytes"]
 
 
-def refresh(db, root, channel, protected, now):
+def select_work(db, channel, now, *, fill=True):
     number = channel["number"]
-    limit = int(channel.get("cache_gib", 10) * GIB)
     current = members(db, number)
-    room = limit - sum(r["bytes"] for r in current)
     choices = {}
     for source in channel["sources"]:
         rows = db.execute("""SELECT e.* FROM episodes e JOIN sources s USING(video)
@@ -173,8 +177,11 @@ def refresh(db, root, channel, protected, now):
             ORDER BY published DESC, video""", (source, now, number)).fetchall()
         if rows:
             choices[source] = rows
-    if not choices:
-        return
+    waiting = {row[0] for row in db.execute(
+        "SELECT video FROM downloads WHERE state IN ('pending', 'failed')")}
+    pending = {r["video"]: r for rows in choices.values() for r in rows if r["video"] in waiting}
+    if not choices or not fill:
+        return list(pending.values())
     # For a cold start, take one per source. Then add at most two per cycle.
     # Pick from the recent releases first, and draw an older video independently.
     if current:
@@ -185,7 +192,35 @@ def refresh(db, root, channel, protected, now):
             picks.append(random.choice(ordered[max(1, len(ordered)//2):]))
     else:
         picks = list({rows[0]["video"]: rows[0] for rows in choices.values()}.values())
-    for row in picks:
+    pending.update((row["video"], row) for row in picks)
+    return list(pending.values())
+
+
+def plan(db, root, channels, now, scanned_sources):
+    downloads.recover(db, root)
+    plans = {}
+    for channel in channels:
+        number = channel["number"]
+        fill = not members(db, number) or bool(scanned_sources.intersection(channel["sources"]))
+        plans[number] = select_work(db, channel, now, fill=fill)
+    downloads.enqueue(db, {n: [r for r in rows if not intact_media(root, r)]
+                           for n, rows in plans.items()}, now, reconcile=True)
+    return plans
+
+
+def refresh(db, root, channel, protected, now, picks=None):
+    number = channel["number"]
+    limit = int(channel.get("cache_gib", 10) * GIB)
+    current = members(db, number)
+    room = limit - sum(r["bytes"] for r in current)
+    if picks is None:
+        picks = select_work(db, channel, now)
+        downloads.enqueue(db, {number: [r for r in picks if not intact_media(root, r)]}, now)
+    for selected in picks:
+        row = db.execute("SELECT * FROM episodes WHERE video=? AND retry<=?",
+                         (selected["video"], now)).fetchone()
+        if not row:
+            continue
         key = row["video"]
         reusable = intact_media(root, row)
         needed = row["bytes"] if reusable else max(row["bytes"] or 0, min(GIB, limit // 4))
@@ -205,14 +240,20 @@ def refresh(db, root, channel, protected, now):
                 with db:
                     db.execute("INSERT INTO pool VALUES(?,?)", (number, key))
             else:
+                downloads.transition(db, key, "active", now)
                 fetch(db, root, number, key, room)
             room -= db.execute("SELECT bytes FROM episodes WHERE video=?", (key,)).fetchone()[0]
-        except (ValueError, OSError, subprocess.SubprocessError, KeyError) as error:
-            print(f"Channel {number}: skipped {key}: {error}", flush=True)
-            delay = 30 * 86400 if str(error) == "age restricted" else 86400
+        except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, OverflowError) as error:
+            safe = {"age restricted", "sign-in required", "download failed", "unexpected video ID",
+                    "cache limit", "size limit or unavailable", "incomplete download",
+                    "incomplete media", "invalid duration"}
+            reason = str(error) if str(error) in safe else "transfer or validation failed"
+            print(f"Channel {number}: skipped {key}: {reason}", flush=True)
+            delay = 30 * 86400 if reason == "age restricted" else 86400
             with db:
                 db.execute("UPDATE episodes SET retry=?, failure=? WHERE video=?",
-                           (now + delay, str(error)[:160], key))
+                           (now + delay, reason, key))
+                downloads.transition(db, key, "failed", now)
 
 
 def playable(db, root, channel):
@@ -244,10 +285,10 @@ def playable(db, root, channel):
     return result
 
 
-def prepare_pool(db, root, channel, protected, now, scanned_sources, *, offline):
+def prepare_pool(db, root, channel, protected, now, scanned_sources, *, offline, picks=None):
     videos = playable(db, root, channel)
-    if not offline and (not videos or scanned_sources.intersection(channel["sources"])):
-        refresh(db, root, channel, protected, now)
+    if not offline and (picks or not videos or scanned_sources.intersection(channel["sources"])):
+        refresh(db, root, channel, protected, now, picks or None)
         videos = playable(db, root, channel)
     return videos
 

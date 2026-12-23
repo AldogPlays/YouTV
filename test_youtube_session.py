@@ -3,21 +3,17 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import unittest
 from unittest.mock import patch
 
 import test_admin
 
 
-class YouTubeSession(unittest.TestCase):
-    password = test_admin.WebAdministration.password
-    start = test_admin.WebAdministration.start
-    request = test_admin.WebAdministration.request
+class YouTubeSession(test_admin.AdminServer):
     endpoint = "/api/youtube"
     cookies = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2000000000\tSID\tsecret-a\n"
 
     def setUp(self):
-        test_admin.WebAdministration.setUp(self)
+        super().setUp()
         self.enterContext(patch.dict(os.environ, YOUTV_PRIVATE=str(self.root / "private")))
         self.login = self.request("/api/setup", self.password)[2].split(";")[0]
         self.valid = "secret-a"
