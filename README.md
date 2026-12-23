@@ -24,6 +24,10 @@ The launcher selects the local Docker client and user socket. The daemon starts 
 4. Run `docker compose up -d --build` from the project directory. Open [HTTPS administration](docs/administration.md) while the first lineup is being prepared. Check `docker compose ps` and `docker compose logs --tail 30`. On a host without a build service, build both images separately with Dockerfile and Dockerfile.broadcaster and set their image references in Compose.
 5. After testing both feeds from the Jellyfin network, update the host in Jellyfin if the address changed. Leave the old dataset intact until playback is verified.
 
+## First-run setup
+
+Open the HTTPS administrator address (port 8410 by default) and create the household administrator. Review free space on the mounted data volume, choose a starting preset, then adjust the limits before saving. Zero bandwidth means unlimited. Existing Channel budgets are preserved. Skip YouTube sign-in for public videos. Use Setup to resume or reopen the Jellyfin instructions. Enter the broadcaster host as seen by Jellyfin before copying the feed URLs.
+
 ## Jellyfin
 
 | Dashboard → Live TV | URL |
