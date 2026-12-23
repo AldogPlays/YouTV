@@ -9,6 +9,7 @@ services:
       YOUTV_READY: /tmp/ready
       YOUTV_HLS: /tmp
       YOUTV_ADMIN: "0.0.0.0:8410"
+      YOUTV_PORT: "${YOUTV_PORT:-8409}"
     ports:
       - "${YOUTV_ADMIN_ADDRESS:-127.0.0.1}:${YOUTV_ADMIN_PORT:-8410}:8410"
     volumes:

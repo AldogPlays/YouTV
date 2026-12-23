@@ -1,11 +1,14 @@
 import {api} from './api.js';
+import {setup} from './setup.js';
 
-const pages = {};
+const pages = {setup};
 
 async function render() {
     const links = Array.from(document.querySelectorAll('nav a'));
-    const selected = links.find(link => link.hash === location.hash) || links[0];
-    for (const link of links) link.removeAttribute('aria-current');
+    const wizard = document.querySelector('#setup-link');
+    const selected = !location.hash || location.hash === wizard.hash
+        ? wizard : links.find(link => link.hash === location.hash) || links[0];
+    for (const link of [...links, wizard]) link.removeAttribute('aria-current');
     selected.setAttribute('aria-current', 'page');
     document.querySelector('h1').textContent = selected.textContent;
     document.title = selected.textContent + ' · YouTV';
@@ -28,7 +31,7 @@ if (form) {
         button.disabled = true;
         try {
             await api('/api/' + form.dataset.action, {password: form.elements.password.value});
-            location.reload();
+            location.href = location.pathname;
         } catch (error) {
             form.querySelector('[role=alert]').textContent = error.message;
             button.disabled = false;
@@ -38,7 +41,7 @@ if (form) {
     document.querySelector('#logout').onclick = async () => {
         try {
             await api('/api/logout', {});
-            location.reload();
+            location.href = location.pathname;
         } catch (error) {
             document.querySelector('#content').textContent = error.message;
         }

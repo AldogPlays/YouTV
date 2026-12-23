@@ -1,0 +1,162 @@
+import {api} from './api.js';
+
+const endpoint = '/api/onboarding';
+
+export async function setup(view) {
+    let state = await api(endpoint);
+    if (state.step === 'done' && !location.hash) {
+        location.replace('#dashboard');
+        return;
+    }
+    view.className = 'wizard';
+
+    async function save(step, preferences) {
+        const buttons = view.querySelectorAll('button');
+        buttons.forEach(button => button.disabled = true);
+        try {
+            state = await api(endpoint, {step, preferences});
+            if (step === 'done') location.hash = 'dashboard';
+            else draw();
+        } catch (error) {
+            view.querySelector('[role=alert]').textContent = error.message;
+            buttons.forEach(button => button.disabled = false);
+        }
+    }
+
+    function draw() {
+        const step = state.step === 'done' ? 'jellyfin' : state.step;
+        const steps = ['storage', 'youtube', 'channels', 'jellyfin'];
+        if (state.channels.length) steps.splice(2, 1);
+        view.innerHTML = `<small>Step ${steps.indexOf(step) + 1} of ${steps.length}</small>
+            <div class="stage"></div><div role="alert"></div><div class="actions"></div>`;
+        const stage = view.querySelector('.stage');
+        function action(label, target, secondary = false) {
+            const button = document.createElement('button');
+            button.textContent = label;
+            if (secondary) button.className = 'secondary';
+            button.onclick = () => save(target);
+            view.querySelector('.actions').append(button);
+        }
+        if (step === 'storage') {
+            storageForm(stage, state, values => save('youtube', values));
+        } else if (step === 'youtube') {
+            stage.innerHTML = `<h2>YouTube sign-in is optional</h2>
+                <p>Public videos work without signing in. Restricted videos may require a YouTube
+                session. You can manage your connection later in <a href="#settings">Settings</a>.</p>`;
+            action('Back', 'storage', true);
+            action('Skip sign-in', 'channels');
+        } else if (step === 'channels') {
+            stage.innerHTML = `<h2>Add your first Channel</h2>
+                <p>Choose a number and name, then add a Creator or playlist as a Source.
+                Return to setup after the first Episode is ready.</p>
+                <a href="#channels">Open Channels</a>`;
+            action('Back', 'youtube', true);
+            action('Continue to Jellyfin', 'jellyfin');
+        } else {
+            jellyfin(stage, state.feed_port);
+            action('Back', state.channels.length ? 'youtube' : 'channels', true);
+            action('Finish setup', 'done');
+        }
+    }
+    draw();
+}
+
+export function storageForm(stage, state, submit) {
+    const free = state.free_bytes / 1024 ** 3;
+    stage.innerHTML = `<h2>Storage and downloads</h2>
+        <p><strong>${free.toFixed(2)} GiB available</strong> on <code></code></p>
+        <p class="existing"></p>
+        <form>
+            <div class="presets"></div>
+            <div class="fields">
+                <label>Global storage limit (GiB)<input name="global_gib" min="0.001"></label>
+                <label>New Channel budget (GiB)<input name="cache_gib" min="0.001" max="10000"></label>
+                <label>Free-space reserve (GiB)<input name="reserve_gib"></label>
+                <label>Concurrent transfers<input name="concurrency" min="1" max="32" step="1"></label>
+                <label>Bandwidth (MiB/s, 0 for unlimited)<input name="bandwidth_mib"></label>
+            </div>
+            <p role="status"></p>
+            <button type="submit">Save and continue</button>
+        </form>`;
+    stage.querySelector('code').textContent = state.location;
+    if (state.channels.length) {
+        stage.querySelector('.existing').textContent =
+            'Existing Channel budgets stay unchanged. ' + state.channels.map(channel =>
+                `${channel.name} · ${channel.cache_gib} GiB`).join(', ');
+    }
+    const form = stage.querySelector('form');
+    const inputs = [...form.querySelectorAll('input')];
+    for (const input of inputs) {
+        input.type = 'number';
+        input.required = true;
+        input.min ||= '0';
+        input.max ||= '1000000';
+        input.step ||= 'any';
+    }
+    const values = () => Object.fromEntries(inputs.map(input => [input.name, input.valueAsNumber]));
+    const presets = form.querySelector('.presets');
+    function review() {
+        const current = values();
+        for (const button of presets.children) {
+            const preset = state.presets[button.textContent];
+            button.setAttribute('aria-pressed', inputs.every(i => current[i.name] === preset[i.name]));
+        }
+        form.querySelector('[role=status]').textContent =
+            current.global_gib + current.reserve_gib > free
+                ? 'The limit and reserve exceed available space. Downloads may pause early.' : '';
+    }
+    function fill(settings) {
+        for (const input of inputs) input.value = settings[input.name];
+        review();
+    }
+    for (const [name, preset] of Object.entries(state.presets)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = name;
+        button.onclick = () => fill(preset);
+        presets.append(button);
+    }
+    fill(state.preferences);
+    form.oninput = review;
+    form.onsubmit = event => {
+        event.preventDefault();
+        submit(values());
+    };
+}
+
+function jellyfin(stage, port) {
+    stage.innerHTML = `<h2>Connect Jellyfin</h2>
+        <p>Once a Channel is playable, open Jellyfin’s Dashboard → Live TV.
+        Use a broadcaster address reachable from Jellyfin. Keep these feeds private.</p>
+        <label>Broadcaster host<input></label>
+        <p>Add an M3U tuner and an XMLTV guide provider using these addresses.</p>
+        <div class="feeds"></div>
+        <p>Save both, then run Refresh Guide Data in Jellyfin’s Scheduled Tasks.
+        Refresh again after changing the lineup.</p>`;
+    const host = stage.querySelector('input');
+    host.value = location.hostname;
+    for (const [label, path] of [['M3U tuner', 'channels.m3u'], ['XMLTV provider', 'xmltv.xml']]) {
+        const row = document.createElement('div');
+        row.innerHTML = `<label>${label}<input readonly></label><button class="secondary">Copy</button>`;
+        const input = row.querySelector('input');
+        const button = row.querySelector('button');
+        function update() {
+            input.value = `http://${host.value.trim()}:${port}/${path}`;
+            button.textContent = 'Copy';
+        }
+        host.addEventListener('input', update);
+        update();
+        button.setAttribute('aria-label', 'Copy ' + label);
+        button.onclick = async () => {
+            input.select();
+            try {
+                await navigator.clipboard.writeText(input.value);
+                button.textContent = 'Copied';
+            } catch {
+                button.textContent = 'Copy selection';
+            }
+        };
+        stage.querySelector('.feeds').append(row);
+    }
+}

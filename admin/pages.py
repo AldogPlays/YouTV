@@ -19,7 +19,7 @@ def page(authenticated, setup):
             for key, (title, icon) in NAVIGATION.items())
         content = f"""<aside>{BRAND}<nav>{links}</nav>
             <button id="logout" class="secondary">Sign out</button></aside>
-            <main><h1></h1><div id="content"></div></main>"""
+            <main><a id="setup-link" href="#setup">Setup</a><h1></h1><div id="content"></div></main>"""
     else:
         action = "setup" if setup else "login"
         title = "Create administrator" if setup else "Sign in"

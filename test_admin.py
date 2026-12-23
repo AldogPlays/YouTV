@@ -86,3 +86,70 @@ class WebAdministration(unittest.TestCase):
         self.assertIn("Sign in", self.request("/")[1])
         for path in ("/channels.m3u", "/xmltv.xml", "/private/key.pem", "/../administrator"):
             self.assertEqual(self.request(path, cookie=cookie)[0], 404)
+
+    def test_review_volume_before_selecting_setup_preset(self):
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        with patch("shutil.disk_usage") as volume:
+            volume.return_value.free = 40 * 1024**3
+            status, data, _ = self.request("/api/onboarding", cookie=cookie)
+        self.assertEqual(status, 200)
+        setup = json.loads(data)
+        self.assertEqual(setup["location"], str(self.root / "data"))
+        self.assertEqual(setup["free_bytes"], 40 * 1024**3)
+        self.assertEqual(setup["step"], "storage")
+        self.assertEqual(setup["channels"], [])
+        self.assertEqual(setup["preferences"], {
+            "global_gib": 30, "cache_gib": 10, "concurrency": 1,
+            "bandwidth_mib": 5, "reserve_gib": 20})
+        self.assertEqual(setup["preferences"], setup["presets"]["Conservative"])
+        self.assertEqual(setup["presets"]["Balanced"], {
+            "global_gib": 100, "cache_gib": 25, "concurrency": 2,
+            "bandwidth_mib": 10, "reserve_gib": 20})
+        self.assertEqual(setup["presets"]["Large NAS"], {
+            "global_gib": 1024, "cache_gib": 100, "concurrency": 3,
+            "bandwidth_mib": 0, "reserve_gib": 20})
+        self.assertIn("reserve", setup["warning"])
+
+    def test_resume_setup_with_custom_preferences_after_restart(self):
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        values = dict(global_gib=850, cache_gib=50, concurrency=3,
+                      bandwidth_mib=0, reserve_gib=12.5)
+        status, data, _ = self.request("/api/onboarding", {
+            "step": "youtube", "preferences": values}, cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data)["step"], "youtube")
+        self.server.shutdown()
+        self.server.server_close()
+        self.start()
+        cookie = self.request("/api/login", self.password)[2].split(";")[0]
+        state = json.loads(self.request("/api/onboarding", cookie=cookie)[1])
+        self.assertEqual(state["step"], "youtube")
+        self.assertEqual(state["preferences"], values)
+        for change in ({"bandwidth_mib": -1}, {"reserve_gib": -1}, {"cache_gib": 0},
+                       {"concurrency": 1.5}, {"global_gib": True}, {"cache_gib": "10"}):
+            status, _, _ = self.request("/api/onboarding", {
+                "step": "storage", "preferences": values | change}, cookie)
+            self.assertEqual(status, 400)
+        self.assertEqual(self.request("/api/onboarding", {"step": "oops"}, cookie)[0], 400)
+        state = json.loads(self.request("/api/onboarding", cookie=cookie)[1])
+        self.assertEqual(state["step"], "youtube")
+        self.assertEqual(state["preferences"], values)
+
+    def test_imported_channels_skip_creation_and_keep_budget(self):
+        import configuration
+        legacy = self.root / "channels.toml"
+        legacy.write_text('[[channels]]\nnumber=22\nname="Music"\ncache_gib=4\nsources=[]')
+        configuration.load(self.root / "data", legacy)
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        setup = json.loads(self.request("/api/onboarding", cookie=cookie)[1])
+        self.assertEqual(setup["channels"], [{"number": 22, "name": "Music", "cache_gib": 4}])
+        self.request("/api/onboarding", {
+            "step": "youtube", "preferences": setup["presets"]["Balanced"]}, cookie)
+        with patch.dict(os.environ, YOUTV_PORT="9856"):
+            setup = json.loads(self.request("/api/onboarding", {"step": "channels"}, cookie)[1])
+        self.assertEqual(setup["step"], "jellyfin")
+        self.assertEqual(setup["feed_port"], 9856)
+        self.assertEqual(setup["channels"][0]["cache_gib"], 4)
+        self.assertEqual(setup["preferences"]["cache_gib"], 25)
+        self.request("/api/onboarding", {"step": "done"}, cookie)
+        self.assertEqual(json.loads(self.request("/api/onboarding", cookie=cookie)[1])["step"], "done")

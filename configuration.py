@@ -104,3 +104,15 @@ def load(root, legacy=Path("channels.toml")):
 def save(root, channels):
     with _writer(root) as db:
         _store(db, channels)
+
+
+def settings(root, key, changes=None):
+    """Read a settings group, optionally merging changes in the same transaction."""
+    with _writer(root) as db:
+        row = db.execute("SELECT value FROM configuration WHERE key=?", (key,)).fetchone()
+        values = json.loads(row[0]) if row else {}
+        if changes is not None:
+            values.update(changes)
+            db.execute("INSERT OR REPLACE INTO configuration VALUES(?, ?)",
+                       (key, json.dumps(values, allow_nan=False)))
+        return values
