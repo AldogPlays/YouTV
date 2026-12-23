@@ -62,7 +62,7 @@ def channel_files(root, channel, videos, rows):
                 config=f"./{number}/channel.json")
 
 
-def publish_lineup(root, plans):
+def publish_lineup(root, plans, *, statuses=None):
     # Build into the inactive slot. Next reads through the same relative symlink
     # for both playout and XMLTV. No absolute host paths survive a migration.
     current = root / "current"
@@ -72,6 +72,7 @@ def publish_lineup(root, plans):
         if current.exists() and slot.samefile(current):
             raise OSError("Refusing to clear the active lineup")
         shutil.rmtree(slot)
+    (slot / "xmltv").mkdir(parents=True)
     lineup = [channel_files(slot, *plan) for plan in plans]
     document(slot / "lineup.json", "lineup", "0.0.1", channels=lineup,
              server=dict(bind_address=os.getenv("YOUTV_BIND", "0.0.0.0"), port=8409),
@@ -81,6 +82,8 @@ def publish_lineup(root, plans):
     address = os.getenv("YOUTV_BROADCASTER")
     if address:
         notify(address, "/prepare/" + slot.name)
+    if statuses is not None:
+        publish(slot / "availability.json", json.dumps(statuses))
     link = root / ".next"
     link.unlink(missing_ok=True)
     link.symlink_to(slot.name, target_is_directory=True)

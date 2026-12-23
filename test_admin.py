@@ -101,7 +101,7 @@ class WebAdministration(unittest.TestCase):
             return json.loads(data)["state"]
 
         self.assertEqual(state(), "saved")
-        youtv.generate(root, [], offline=True)
+        youtv.generate(root, [])
         self.assertEqual(state(), "applied")
         configuration.save(root, [dict(number=101, name="One", sources=[])])
         self.assertEqual(state(), "saved")
@@ -117,7 +117,7 @@ class WebAdministration(unittest.TestCase):
         cookie = self.request("/api/setup", self.password)[2].split(";")[0]
         root = self.root / "data"
         configuration.save(root, [])
-        youtv.generate(root, [], offline=True)
+        youtv.generate(root, [])
         import broadcast
         broadcast.publish_lineup(root, [(dict(number=101, name="First"), {}, [])])
         original = (root / "current/lineup.json").read_text()
@@ -125,7 +125,28 @@ class WebAdministration(unittest.TestCase):
             closed.bind(("127.0.0.1", 0))
             address = f"127.0.0.1:{closed.getsockname()[1]}"
             with patch.dict(os.environ, YOUTV_BROADCASTER=address), self.assertRaises(OSError):
-                youtv.generate(root, [], offline=True)
+                youtv.generate(root, [])
         self.assertEqual((root / "current/lineup.json").read_text(), original)
         self.assertEqual(json.loads(self.request("/api/application", cookie=cookie)[1])["state"],
                          "failed")
+
+    def test_readiness_explains_empty_and_failed_channels(self):
+        import configuration
+        import subprocess
+        import youtv
+
+        cookie = self.request("/api/setup", self.password)[2].split(";")[0]
+        root = self.root / "data"
+        channels = [dict(number=101, name="One", sources=[]),
+                    dict(number=102, name="Two", sources=["https://www.youtube.com/@two"])]
+        configuration.save(root, channels)
+        with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("yt-dlp", 120)):
+            youtv.generate(root, channels)
+        status, body, _ = self.request("/api/availability", cookie=cookie)
+        self.assertEqual(status, 200)
+        empty, failed = json.loads(body)
+        self.assertEqual(empty["state"], "empty")
+        self.assertIn("Source", empty["cause"])
+        self.assertEqual(failed["state"], "failed")
+        self.assertIn("refresh", failed["cause"])
+        self.assertEqual(failed["playable"], 0)

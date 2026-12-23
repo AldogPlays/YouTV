@@ -4,10 +4,12 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 import fcntl
 import os
+import sqlite3
 from pathlib import Path
 import time
 
 import application
+import availability
 import broadcast
 import configuration
 import library
@@ -20,27 +22,46 @@ def generate(root, channels, fetch=False, *, offline=False):
 
 
 def _generate(root, channels, fetch, *, offline):
+    channels = [channel for channel in channels if channel.get("enabled", True)]
     with closing(library.connect(root)) as db:
         now = int(time.time())
-        scanned_sources = set() if offline else library.index(db, channels, now, fetch)
+        failures = set()
+        scanned_sources = set() if offline else library.index(db, channels, now, fetch, failures=failures)
+        statuses = {}
         pools = {}
         for channel in channels:
             n = channel["number"]
-            protected = {r["video"] for r in timeline.previous(root, n)
-                         if datetime.fromisoformat(r["finish"]).timestamp() > now}
-            pools[n] = library.prepare_pool(db, root, channel, protected, now,
-                                            scanned_sources, offline=offline)
+            try:
+                protected = {r["video"] for r in timeline.previous(root, n)
+                             if datetime.fromisoformat(r["finish"]).timestamp() > now}
+                pools[n] = library.prepare_pool(db, root, channel, protected, now,
+                                                scanned_sources, offline=offline)
+            except (ValueError, KeyError, TypeError, OSError):
+                statuses[n] = availability.describe(channel, error="Cannot read schedule or media.")
         plans = []
-        clock = datetime.now(UTC)
+        clock = datetime.fromtimestamp(time.time(), UTC)
         for channel in channels:
-            videos = pools[channel["number"]]
+            n = channel["number"]
+            if n not in pools:
+                continue
+            videos = pools[n]
+            statuses[n] = availability.describe(
+                channel, len(videos), refresh_failed=bool(failures.intersection(channel["sources"])))
             if not videos:
-                raise RuntimeError(f'No playable media for {channel["name"]}. Retaining previous guide.')
-            plans.append((channel, videos, timeline.advance(root, channel, videos, clock)))
+                continue
+            try:
+                rows = timeline.advance(root, channel, videos, clock)
+            except (ValueError, KeyError, TypeError, OSError, sqlite3.Error):
+                statuses[n] = availability.describe(channel, error="Cannot advance schedule or history.")
+                continue
+            plans.append((channel, videos, rows))
             print(f'{channel["name"]}: {len(videos)} videos ready', flush=True)
-        broadcast.publish_lineup(root, plans)
+        if offline and not plans and (root / "current").exists():
+            raise RuntimeError("No playable media. Retaining previous guide.")
+        broadcast.publish_lineup(root, plans, statuses=statuses)
         for channel, _, rows in plans:
             timeline.remember(root / str(channel["number"]), rows[:1], clock)
+        return statuses
 
 
 @contextmanager
