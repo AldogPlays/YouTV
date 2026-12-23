@@ -38,6 +38,10 @@ class Deletion(TransferFixture):
         self.channels[0]["sources"].append("https://www.youtube.com/@extra")
         configuration.save(self.data, self.channels)
         self.generate()
+        # The initial guide is available before the second Episode downloads.
+        # Let the hourly extension announce the exclusive Episode before deletion.
+        self.publish(1)
+        self.assertIn("abcde123456", (self.data / "current/xmltv/youtv.101.xml").read_text())
         self.deletion(confirm=self.deletion()["token"])
         self.create(400)
         self.assertEqual(self.publish(1), ["102"])

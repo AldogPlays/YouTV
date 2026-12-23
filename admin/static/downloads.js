@@ -11,6 +11,21 @@ const labels = {
     prioritize: 'High priority', normal: 'Normal priority'
 };
 
+function poolRow(item, target) {
+    const row = element('article');
+    const name = element('div', item.number + ' · ' + item.name);
+    const hours = item.unique_ms / 3600000;
+    const detail = element('div', item.playable + (item.playable === 1 ? ' Episode' : ' Episodes'));
+    const progress = element('div', hours.toLocaleString(undefined, {maximumFractionDigits: 2}) + ' / ' + target + ' h');
+    const bar = element('progress');
+    bar.setAttribute('aria-label', item.name + ' unique programming hours');
+    bar.max = target;
+    bar.value = hours;
+    progress.append(bar);
+    row.append(name, detail, progress);
+    return row;
+}
+
 function sourceRow(item, update) {
     const row = element('article');
     const source = element('div', item.source);
@@ -72,7 +87,8 @@ export async function downloads(view) {
     error.setAttribute('role', 'alert');
     view.className = 'downloads';
     const sources = element('section');
-    view.append(tabs, error, list, sources);
+    const pools = element('section');
+    view.append(tabs, error, list, pools, sources);
     let selected = 'queue';
     let data;
     const buttons = {};
@@ -82,6 +98,11 @@ export async function downloads(view) {
             button.setAttribute('aria-pressed', key === selected);
             button.textContent = button.dataset.title + ' (' + data[key].length + ')';
         }
+        const {channels, target_hours} = data.population;
+        pools.replaceChildren(element('h2', 'Unique programming hours'),
+            element('small', 'Each playable Episode counts once. Repeats in the 24-hour guide add no time.'),
+            ...channels.map(channel => poolRow(channel, target_hours)));
+        pools.hidden = !channels.length;
         const jobs = data[selected];
         list.replaceChildren(...jobs.map(job => jobRow(job, update)));
         sources.replaceChildren(element('h2', 'Source refreshes'),
@@ -110,6 +131,7 @@ export async function downloads(view) {
         const request = ++generation;
         try {
             const result = await api('/api/downloads', body);
+            result.population = await api('/api/population');
             if (request !== generation) return;
             error.textContent = '';
             if (JSON.stringify(data) !== JSON.stringify(result)) {

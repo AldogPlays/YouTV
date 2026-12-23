@@ -1,3 +1,4 @@
+import {discovery} from './discovery.js';
 import {api} from './api.js';
 import {filters} from "./filters.js";
 
@@ -9,7 +10,7 @@ export function sources(section, channel, reload) {
         <form><label>Creator or playlist URL
             <input name="url" type="url" required placeholder="https://www.youtube.com/@creator"></label>
             <button>Preview</button></form>
-        <div role="status"></div><div role="alert"></div>`;
+        <div role="status"></div><div role="alert"></div><div class="discovery"></div>`;
     const list = section.querySelector('div');
     const form = section.querySelector('form');
     const result = section.querySelector('[role=status]');
@@ -69,6 +70,11 @@ export function sources(section, channel, reload) {
         row.append(label, remove);
         list.append(row, filters(channel, url, submit));
     }
+    discovery(section.querySelector(".discovery"), url => {
+        input.value = url;
+        form.requestSubmit();
+        input.scrollIntoView({block: "center"});
+    });
     input.oninput = () => result.replaceChildren();
     form.onsubmit = event => {
         event.preventDefault();

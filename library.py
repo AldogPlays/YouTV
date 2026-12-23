@@ -219,7 +219,7 @@ def intact_media(root, row):
     return path.is_file() and path.stat().st_size == row["bytes"]
 
 
-def select_work(db, channel, now, *, fill=True, auto_retry=True):
+def select_work(db, channel, now, *, fill=True, auto_retry=True, deficit=0):
     number = channel["number"]
     current = members(db, number)
     choices = {}
@@ -235,6 +235,20 @@ def select_work(db, channel, now, *, fill=True, auto_retry=True):
     waiting = {row[0] for row in db.execute(
         "SELECT video FROM downloads WHERE state IN ('pending', 'failed')")}
     pending = {r["video"]: r for rows in choices.values() for r in rows if r["video"] in waiting}
+    if deficit > 0:
+        # Bound each cycle even when flat-playlist durations are missing.
+        picks = {r["video"]: r for rows in choices.values() for r in rows}
+
+        def rank(row):
+            return (row["video"] in waiting, not row["added"], row["published"] or 0)
+
+        batch = []
+        for row in sorted(picks.values(), key=rank, reverse=True):
+            batch.append(row)
+            deficit -= row["duration"] or 0
+            if deficit <= 0 or len(batch) >= PAGE:
+                break
+        return batch
     if not choices or not fill:
         return list(pending.values())
     # For a cold start, take one per source. Then add at most two per cycle.
@@ -270,8 +284,21 @@ def recover_access(db, channels, now):
                       WHERE video=? AND state='failed'""", (now, video))
 
 
-def plan(db, root, channels, now, scanned_sources):
-    auto_retry = preferences.policy(root)["auto_retry"]
+def unique_ms(pool):
+    return sum(r["duration"] for r in pool.values() if not r.get("published_only"))
+
+
+def population(db, root, channels):
+    rows = []
+    for channel in channels:
+        pool = playable(db, root, channel, repair=False)
+        rows.append(dict(number=channel["number"], name=channel["name"],
+                         playable=len(pool), unique_ms=unique_ms(pool)))
+    return dict(target_hours=preferences.policy(root)["target_hours"], channels=rows)
+
+
+def plan(db, root, channels, now, scanned_sources, pools):
+    policy = preferences.policy(root)
     downloads.recover(db, root)
     # Keep a resume or retry from racing reconciliation of obsolete work.
     db.execute("BEGIN IMMEDIATE")
@@ -282,7 +309,9 @@ def plan(db, root, channels, now, scanned_sources):
     for channel in channels:
         number = channel["number"]
         fill = not members(db, number) or bool(scanned_sources.intersection(channel["sources"]))
-        plans[number] = select_work(db, channel, now, fill=fill, auto_retry=auto_retry)
+        deficit = policy["target_hours"] * 3600000 - unique_ms(pools[number])
+        plans[number] = select_work(db, channel, now, fill=fill,
+                                    auto_retry=policy["auto_retry"], deficit=deficit)
     downloads.enqueue(db, {n: [r for r in rows if not intact_media(root, r)]
                            for n, rows in plans.items()}, now, reconcile=True)
     if generation:
@@ -340,7 +369,7 @@ def make_room(db, root, number, protected, limit, needed):
     return room >= needed
 
 
-def refresh_all(db, root, channels, protected, now, work):
+def refresh_all(db, root, channels, protected, now, work, progress=None, pools=None):
     """Share admission across Channels. Only yt-dlp processes run in parallel."""
     values = preferences.load(root)
     policy = preferences.policy(root)
@@ -350,37 +379,74 @@ def refresh_all(db, root, channels, protected, now, work):
     for number in limits:
         for row in work[number]:
             owners.setdefault(row["video"], []).append(number)
-    remaining = {r["video"]: r for n in limits for r in work[n]}
+    target = policy["target_hours"] * 3600000
+    filling = {n for n in limits if pools is not None and unique_ms(pools[n]) < target}
+    # Give each empty Channel a first pick before extending another pool.
+    order = sorted(limits, key=lambda n: (n not in filling, bool(pools and unique_ms(pools[n]))))
+    remaining = {}
+    for i in range(max((len(rows) for rows in work.values()), default=0)):
+        for n in order:
+            if i < len(work[n]):
+                row = work[n][i]
+                remaining[row["video"]] = row
     active = {}
     reservations = {}
+
+    def room(number, needed):
+        # Filling adds variety. Only normal rotation can replace eligible media.
+        keep = protected[number]
+        if number in filling:
+            keep = keep.union(k for k, r in pools[number].items() if not r.get("retiring"))
+        return make_room(db, root, number, keep, limits[number], needed)
+
+    def share(row):
+        key = row["video"]
+        for number in owners[key]:
+            if db.execute("SELECT 1 FROM pool WHERE channel=? AND video=?", (number, key)).fetchone():
+                continue
+            reserved = sum(size for n, size in reservations.values() if n == number)
+            if room(number, row["bytes"] + reserved):
+                with db:
+                    db.execute("INSERT OR IGNORE INTO pool VALUES(?,?)", (number, key))
+
+    def updated(changed):
+        if progress and (remaining or active):
+            progress(changed)
+            filling_done = {n for n in changed if n in filling and unique_ms(pools[n]) >= target}
+            if filling_done:
+                filling.difference_update(filling_done)
+                with db:
+                    for key in list(remaining):
+                        owners[key] = [n for n in owners[key] if n not in filling_done]
+                        if not owners[key]:
+                            del remaining[key]
+                            db.execute("DELETE FROM downloads WHERE video=? AND state='pending'", (key,))
+
     try:
         while remaining or active:
             for selected in downloads.ordered(db, remaining.values()):
                 if len(active) >= policy["concurrency"]:
                     break
                 key = selected["video"]
+                if key not in remaining:
+                    continue
                 row = db.execute("SELECT * FROM episodes WHERE video=? AND retry<=?", (key, now)).fetchone()
                 if not row:
                     del remaining[key]
                     continue
-                reusable = intact_media(root, row)
-                if not reusable and (preferences.window_delay(policy, int(time.time()))
-                                     or (row["failure"] and row["retry"] and not policy["auto_retry"])):
+                if intact_media(root, row):
+                    del remaining[key]
+                    share(row)
+                    updated(owners[key])
+                    continue
+                if (preferences.window_delay(policy, int(time.time()))
+                        or (row["failure"] and row["retry"] and not policy["auto_retry"])):
                     del remaining[key]
                     continue
                 for number in owners[key]:
-                    if reusable and db.execute("SELECT 1 FROM pool WHERE channel=? AND video=?",
-                                               (number, key)).fetchone():
-                        continue
                     limit = limits[number]
-                    needed = row["bytes"] if reusable else storage.required(row, limit, global_limit)
-                    if not make_room(db, root, number, protected[number], limit, needed):
-                        continue
-                    if reusable:
-                        reserved = sum(size for n, size in reservations.values() if n == number)
-                        if reserved + needed + sum(r["bytes"] for r in members(db, number)) <= limit:
-                            with db:
-                                db.execute("INSERT OR IGNORE INTO pool VALUES(?,?)", (number, key))
+                    needed = storage.required(row, limit, global_limit)
+                    if not room(number, needed):
                         continue
                     maximum, reason = storage.capacity(db, root, number, limit, row,
                                                        reservations=reservations.values())
@@ -393,30 +459,36 @@ def refresh_all(db, root, channels, protected, now, work):
                     reservations[key] = (number, maximum)
                     active[key] = attempt(db, root, number, key, maximum, policy, now)
                     break
-                if key in active or not active or reusable:
+                if key in active or not active:
                     del remaining[key]
             if not active:
                 break
-            for key in wait_for_transfer(active):
+            changed = set()
+            for key in wait_for_transfer(active, progress):
+                changed.add(reservations[key][0])
                 del active[key], reservations[key]
                 if len(owners[key]) > 1:
                     row = db.execute("SELECT * FROM episodes WHERE video=?", (key,)).fetchone()
                     if intact_media(root, row):
-                        remaining[key] = row
+                        share(row)
+                        changed.update(owners[key])
+            updated(changed)
     finally:
         for process in active.values():
             process.close()
 
 
-def wait_for_transfer(active):
+def wait_for_transfer(active, progress):
     """Poll each process group until at least one reservation can be released."""
     while True:
         finished = [key for key, process in active.items() if not next(process, False)]
         if finished:
             return finished
+        if progress:
+            progress(())
 
 
-def playable(db, root, channel, protected=()):
+def playable(db, root, channel, protected=(), *, repair=True):
     result = {}
     allowed = {row["video"] for source in channel["sources"] for row in db.execute(
         """SELECT e.* FROM episodes e JOIN sources s USING(video) JOIN pool p USING(video)
@@ -426,6 +498,8 @@ def playable(db, root, channel, protected=()):
         if row["video"] not in allowed and row["video"] not in protected:
             continue
         if not intact_media(root, row):
+            if not repair:
+                continue
             with db:
                 db.execute("DELETE FROM pool WHERE video=?", (row["video"],))
                 db.execute("UPDATE episodes SET file=NULL WHERE video=?", (row["video"],))

@@ -39,6 +39,8 @@ Use the broadcaster's LAN address for HOST. Refresh guide data after a lineup ch
 
 ## Channels and storage
 
+In Channels → Sources, search YouTube for Creators or playlists without a key or account. Browse shows up to 12 uploads or playlist videos. Use Playlists to explore a Creator’s collections. Individual videos are informational. Choose Add to preview the Source, then confirm with Add Source. If search fails, paste the Creator or playlist URL and choose Preview.
+
 SQLite in the data directory owns the lineup. The first startup imports a custom [channels.toml](channels.toml) once. On a fresh dataset, a missing file or the unmodified bundled example starts an empty lineup. Existing installations with Catalogue entries, Source scans, numbered directories or a published lineup also import the bundled file. Keep the original Channel numbers to preserve Media pools, guide IDs and Airings.
 
 A rejected migration leaves the existing data intact. Correct the reported conflict in the original file and the scheduler will retry. Once configuration is saved, changes to that file have no effect. Use unique positive Channel numbers, names and public YouTube Creator or playlist URLs.
@@ -51,7 +53,7 @@ A rejected migration leaves the existing data intact. Correct the reported confl
 
 Background transfers are limited to 5 MiB/s. Separate audio and video tracks merge into Matroska to avoid a second pass over large MP4 files.
 
-By default, every 12 hours the scheduler checks public uploads and advances through older entries, using overlapping pages of 50. A first run starts with one candidate per source. Subsequent refreshes try one recent and one older video per channel. Indexing an entry does not establish that it can be played. Dates may be approximate until download. Private, age-restricted, members-only or region-blocked uploads may be absent or fail. The downloader can run signed out. Failed candidates normally retry after a day, or after 30 days for age restrictions.
+By default, every 12 hours the scheduler checks public uploads and advances through older entries, using overlapping pages of 50. The first playable Episode puts a Channel on air. Filling continues in batches of up to 50 candidates per Channel per scheduler cycle, subject to download windows, eligibility, availability and storage limits. Set the target in Settings → Downloads (default 24 Unique programming hours). Downloads shows measured time for distinct playable Episodes. Guide repeats add no time. Once the target is met, regular Source refreshes try one recent and one older video per Channel. Indexing an entry does not establish that it can be played. Dates may be approximate until download. Private, age-restricted, members-only or region-blocked uploads may be absent or fail. The downloader can run signed out. Failed candidates normally retry after a day, or after 30 days for age restrictions.
 
 Under Settings → Downloads, choose the Source interval, retry policy and download quality independently of broadcast targets. An optional UTC window controls when transfers can start, including across midnight. Active transfers finish normally. The total MiB/s limit is split equally among configured transfer slots, so idle slots leave bandwidth unused. Set it to zero for unlimited speed.
 

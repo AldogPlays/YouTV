@@ -1,0 +1,125 @@
+"""Channel population observed through HTTPS and the published XMLTV guide."""
+import json
+import subprocess
+import xml.etree.ElementTree as ET
+
+from test_downloads import TransferFixture
+
+
+class Population(TransferFixture):
+    def guide(self, number=101):
+        return ET.parse(self.data / f"current/xmltv/youtv.{number}.xml").findall("programme")
+
+    def test_first_playback_survives_interrupted_fill(self):
+        self.channels[0]["sources"].append("https://www.youtube.com/@extra")
+        download = self.downloader
+
+        def stop_second(args, **kwargs):
+            if "--flat-playlist" not in args and self.transfers:
+                self.assertEqual(len(self.guide()), 24)
+                raise KeyboardInterrupt
+            return download(args, **kwargs)
+
+        self.downloader = stop_second
+        with self.assertRaises(KeyboardInterrupt):
+            self.generate()
+        self.downloader = download
+        self.generate(offline=True)
+        self.assertEqual(len(self.guide()), 24)
+        self.generate()
+        self.assertEqual(len(self.transfers), 2)
+
+    def population(self):
+        status, body, _ = self.request("/api/population", cookie=self.cookie)
+        self.assertEqual(status, 200)
+        return json.loads(body)
+
+    def catalogue(self, count):
+        download = self.downloader
+
+        def many(args, **kwargs):
+            if "--flat-playlist" in args:
+                self.scans.append(args[-1])
+                entries = [dict(id=f"{i:011}", duration=3600) for i in range(count)]
+                return subprocess.CompletedProcess(args, 0, json.dumps(dict(entries=entries)))
+            return download(args, **kwargs)
+
+        self.downloader = many
+
+    def test_unique_hours_ignore_reruns_and_stop_without_another_scan(self):
+        self.catalogue(30)
+        self.assertEqual(self.population()["target_hours"], 24)
+        for target in (False, 0, -1, 2.5):
+            self.assertEqual(self.request("/api/download-settings", dict(target_hours=target), self.cookie)[0], 400)
+        self.assertEqual(self.request("/api/download-settings", dict(target_hours=3), self.cookie)[0], 200)
+        self.generate()
+        self.clock += 3600
+        self.generate()
+        self.assertEqual(len(self.scans), 1)
+        self.assertEqual(len(self.transfers), 3)
+        self.assertEqual(len(self.guide()), 24)
+        for row in self.population()["channels"]:
+            self.assertEqual((row["playable"], row["unique_ms"]), (3, 10800000))
+        self.request("/api/download-settings", dict(target_hours=24), self.cookie)
+        self.generate()
+        self.assertEqual(len(self.transfers), 24)
+        self.assertEqual(self.jobs()["queue"], [])
+
+    def test_healthy_guide_advances_while_another_transfer_is_running(self):
+        import time
+        self.generate()
+        original = self.guide()[-1].get("stop")
+        self.channels[1]["sources"].append("https://www.youtube.com/@extra")
+        download = self.downloader
+
+        def slow(args, **kwargs):
+            if "--flat-playlist" not in args:
+                if time.time() == self.clock:
+                    time.time.return_value += 3600
+                    raise subprocess.TimeoutExpired(args, .25)
+                self.assertGreater(self.guide()[-1].get("stop"), original)
+            return download(args, **kwargs)
+
+        self.downloader = slow
+        self.generate()
+
+    def test_shared_first_episode_and_unreported_durations(self):
+        self.request("/api/download-settings", dict(target_hours=2), self.cookie)
+        download = self.downloader
+
+        def unknown(args, **kwargs):
+            if "--flat-playlist" in args:
+                entries = [dict(id=f"{i:011}") for i in range(5)]
+                return subprocess.CompletedProcess(args, 0, json.dumps(dict(entries=entries)))
+            if self.transfers:
+                self.assertTrue((self.data / "current/xmltv/youtv.102.xml").exists())
+            return download(args, **kwargs)
+
+        self.downloader = unknown
+        self.generate()
+        self.assertEqual(len(self.transfers), 2)
+        self.assertEqual(self.jobs()["queue"], [])
+
+    def test_small_budget_preserves_first_playable_and_waits_for_capacity(self):
+        self.catalogue(5)
+        self.channels = [dict(self.channels[0], cache_gib=7 / 1024**3)]
+        self.generate()
+        self.clock += 3600
+        self.generate()
+        self.assertEqual(len(self.transfers), 1)
+        self.assertEqual(len(self.guide()), 24)
+        self.assertEqual(self.population()["channels"][0]["unique_ms"], 3600000)
+        self.assertFalse(self.jobs()["failures"])
+        self.channels[0]["cache_gib"] = 1
+        self.generate()
+        self.assertEqual(len(self.transfers), 5)
+        self.assertEqual(len(self.scans), 1)
+
+    def test_fill_does_not_churn_unpublished_files_under_a_tiny_budget(self):
+        self.catalogue(12)
+        self.channels = [dict(self.channels[0], cache_gib=14 / 1024**3)]
+        self.generate()
+        self.clock += 3600
+        self.generate()
+        self.assertEqual(len(self.transfers), 2)
+        self.assertEqual(len(list((self.data / "media").glob("*.mp4"))), 2)

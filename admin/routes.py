@@ -7,10 +7,12 @@ import library
 import availability
 import configuration
 import youtube_session
-from . import channels, onboarding, sources
+from . import channels, discovery, onboarding, sources
 
 
 def dispatch(root, method, path, query, body):
+    if path == "/api/discovery" and method == "POST":
+        return discovery.listing(body)
     if method == "POST" and path == "/api/channels/deletion":
         return channels.deletion(root, body)
     if path == "/api/sources" and method == "POST":
@@ -32,6 +34,9 @@ def dispatch(root, method, path, query, body):
         return onboarding.review(root, body)
     if method == "GET" and path == "/api/availability":
         return availability.read(root, configuration.load(root))
+    if method == "GET" and path == "/api/population":
+        with closing(library.connect(root)) as db:
+            return library.population(db, root, configuration.load(root))
     if method == "GET" and path == "/api/storage":
         with closing(library.connect(root)) as db:
             return storage.report(db, root, configuration.load(root))

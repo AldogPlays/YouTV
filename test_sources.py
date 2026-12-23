@@ -108,3 +108,74 @@ class Sources(AdminServer):
         self.source("remove", url=self.creator)
         self.source("add", token=token)
         self.assertFalse(self.call("/api/channels")[0].get("filters"))
+
+    def test_search_creators_and_playlists_then_confirm(self):
+        playlist = "https://www.youtube.com/playlist?list=PL123"
+        # yt-dlp YoutubeSearchURLIE returns flat YoutubeTab entries.
+        fixtures = {
+            "https://www.youtube.com/results?search_query=Ada+%26+Tea&sp=EgIQAg%253D%253D":
+                dict(title="Ada", url=self.creator.removesuffix("/videos"),
+                     uploader_id="@ada", thumbnails=[{"url": self.artwork}]),
+            "https://www.youtube.com/results?search_query=Ada+%26+Tea&sp=EgIQAw%253D%253D":
+                dict(title="Tea", url=playlist, channel="Ada"),
+        }
+
+        def youtube(command, **options):
+            item = fixtures[command[-1]]
+            return subprocess.CompletedProcess(command, 0, json.dumps(dict(
+                _type="playlist", entries=[item, dict(title="Video", url="https://youtu.be/ABCDEFGHIJK")])))
+
+        with patch("subprocess.run", side_effect=youtube):
+            creator, = self.call("/api/discovery", dict(search="Ada & Tea", kind="Creator"))
+            collection, = self.call("/api/discovery", dict(search="Ada & Tea", kind="Playlist"))
+        self.assertEqual(creator, dict(name="Ada", type="Creator", url=self.creator,
+                                      thumbnail=self.artwork, detail="@ada"))
+        self.assertEqual(collection, dict(name="Tea", type="Playlist", url=playlist,
+                                         thumbnail=None, detail="Ada"))
+        self.assertEqual(self.call("/api/channels")[0]["sources"], [])
+        self.source("add", url=creator["url"], status=400)
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, json.dumps(
+                dict(_type="playlist", title="Tea")))):
+            preview = self.source("preview", url=collection["url"])
+        self.source("add", token=preview["token"])
+        self.source("add", token=preview["token"], status=400)
+        self.assertEqual(self.call("/api/channels")[0]["sources"], [playlist])
+
+    def test_browse_creator_uploads_playlists_and_playlist_videos(self):
+        playlist = "https://www.youtube.com/playlist?list=PL123"
+        video = dict(title="Making tea", id="ABCDEFGHIJK", duration=100,
+                     url="https://www.youtube.com/watch?v=ABCDEFGHIJK")
+        fixtures = {self.creator: video, self.creator.replace("/videos", "/playlists"):
+                    dict(title="Recipes", url=playlist), playlist: video}
+
+        def youtube(command, **options):
+            return subprocess.CompletedProcess(command, 0, json.dumps(dict(
+                _type="playlist", entries=[fixtures[command[-1]]])))
+
+        with patch("subprocess.run", side_effect=youtube):
+            collection, = self.call("/api/discovery", dict(browse=self.creator, kind="Playlist"))
+            self.assertEqual(collection["url"], playlist)
+            for url in (self.creator, collection["url"]):
+                upload, = self.call("/api/discovery", dict(browse=url, kind="Video"))
+                self.assertEqual(upload["name"], "Making tea")
+                self.assertEqual(upload["type"], "Video")
+                self.assertNotIn("url", upload)
+                self.assertNotIn("token", upload)
+        self.source("preview", url=video["url"], status=400)
+        self.assertEqual(self.call("/api/channels")[0]["sources"], [])
+
+    def test_discovery_failure_leaves_url_preview_available(self):
+        query = dict(search="Tea", kind="Creator")
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, '{"entries":[]}')):
+            self.assertEqual(self.call("/api/discovery", query), [])
+        for failure in (subprocess.TimeoutExpired("yt-dlp", 30),
+                        subprocess.CalledProcessError(1, "yt-dlp", stderr="private details")):
+            with patch("subprocess.run", side_effect=failure):
+                error = self.call("/api/discovery", query, status=400)
+                self.assertIn("paste", error["error"])
+                self.assertNotIn("private details", str(error))
+        with patch("subprocess.run") as run:
+            self.call("/api/discovery", dict(search=" ", kind="Creator"), status=400)
+            self.call("/api/discovery", dict(browse="https://example.org", kind="Video"), status=400)
+            run.assert_not_called()
+        self.assertEqual(self.preview()["url"], self.creator)
