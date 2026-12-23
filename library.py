@@ -44,6 +44,11 @@ def connect(root):
         if "restricted" not in columns:
             db.execute("ALTER TABLE episodes ADD COLUMN restricted INTEGER DEFAULT 0")
             db.execute("UPDATE episodes SET restricted=1 WHERE failure='age restricted'")
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS deletions (channel INTEGER PRIMARY KEY, release INTEGER, erase INTEGER);
+        CREATE TABLE IF NOT EXISTS withdrawn (channel INTEGER, video TEXT, finish REAL,
+            PRIMARY KEY(channel, video));
+    """)
     downloads.initialize(db)
     return db
 

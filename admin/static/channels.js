@@ -1,3 +1,4 @@
+import {deletion} from './deletion.js';
 import {api} from './api.js';
 import {sources} from "./sources.js";
 
@@ -15,7 +16,7 @@ function identity(element, channel) {
 }
 
 
-const sections = [sources];
+const sections = [sources, deletion];
 
 export async function channels(view) {
     let lineup = await api(endpoint);

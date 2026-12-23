@@ -85,6 +85,10 @@ def validate(channels):
 
 def _store(db, channels):
     validate(channels)
+    reserved = {r[0] for r in db.execute("SELECT channel FROM deletions")}
+    for channel in channels:
+        if channel["number"] in reserved:
+            raise ValueError("Channel number reserved for cleanup or retained data. Choose another number.")
     db.execute("INSERT OR REPLACE INTO configuration VALUES('channels', ?)",
                (json.dumps(channels, allow_nan=False),))
 
@@ -96,11 +100,11 @@ def load(root, legacy=Path("channels.toml")):
 
 
 @contextmanager
-def edit(root):
+def edit(root, *, with_db=False):
     """Validate and commit one read-modify-write operation on the lineup."""
     with _writer(root) as db:
         channels = _load(db, root, Path("channels.toml"))
-        yield channels
+        yield (channels, db) if with_db else channels
         _store(db, channels)
 
 

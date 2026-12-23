@@ -117,6 +117,10 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
     .channel-split .choices { max-height: 26vh }
 }
 
+.deletion label { display: block; margin: 8px 0 }
+.deletion button.secondary { color: #ffafa6 }
+.deletion .channel-actions button.secondary { color: var(--muted) }
+.deletion button:not(.secondary) { background: #ff9f95; color: #300c09 }
 .sources .channel-actions { padding: 8px 0 }
 .sources .channel-actions span, .sources .channel-actions strong { flex: 1; min-width: 100px }
 .sources img { width: 64px; height: 48px; object-fit: cover; border-radius: 4px }
