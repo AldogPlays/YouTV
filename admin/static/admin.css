@@ -127,3 +127,10 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 .sources img { width: 64px; height: 48px; object-fit: cover; border-radius: 4px }
 .sources form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin: 14px 0 }
 .channel-split .sources form label { margin: 0; flex: 1; min-width: min(100%, 230px) }
+.sources summary { color: var(--accent); cursor: pointer; padding-bottom: 8px }
+.sources details { border-bottom: 1px solid var(--line) }
+.sources details form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); gap: 12px }
+.channel-split .sources details form label { min-width: 0 }
+.sources .formats { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px }
+.channel-split .sources .formats label { flex: none }
+.channel-split .sources input[type=checkbox], .wizard .sources input[type=checkbox] { display: inline; width: auto; margin: 0; accent-color: var(--accent) }
