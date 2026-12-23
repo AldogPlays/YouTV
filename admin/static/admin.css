@@ -136,3 +136,5 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 .sources .formats { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px }
 .channel-split .sources .formats label { flex: none }
 .channel-split .sources input[type=checkbox], .wizard .sources input[type=checkbox] { display: inline; width: auto; margin: 0; accent-color: var(--accent) }
+.discovery .channel-actions { border-top: 1px solid var(--line) }
+.discovery small { display: block; color: var(--muted) }

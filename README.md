@@ -39,6 +39,8 @@ Use the broadcaster's LAN address for HOST. Refresh guide data after a lineup ch
 
 ## Channels and storage
 
+In Channels → Sources, search YouTube for Creators or playlists without a key or account. Browse shows up to 12 uploads or playlist videos. Use Playlists to explore a Creator’s collections. Individual videos are informational. Choose Add to preview the Source, then confirm with Add Source. If search fails, paste the Creator or playlist URL and choose Preview.
+
 SQLite in the data directory owns the lineup. The first startup imports a custom [channels.toml](channels.toml) once. On a fresh dataset, a missing file or the unmodified bundled example starts an empty lineup. Existing installations with Catalogue entries, Source scans, numbered directories or a published lineup also import the bundled file. Keep the original Channel numbers to preserve Media pools, guide IDs and Airings.
 
 A rejected migration leaves the existing data intact. Correct the reported conflict in the original file and the scheduler will retry. Once configuration is saved, changes to that file have no effect. Use unique positive Channel numbers, names and public YouTube Creator or playlist URLs.
