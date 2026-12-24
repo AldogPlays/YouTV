@@ -1,4 +1,5 @@
 """Small WebKitGTK driver for the local YouTV admin fixture."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -7,9 +8,8 @@ import time
 import gi
 
 gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
+from gi.repository import Gio, GLib, Gtk, WebKit2
 
 
 def wait(predicate, description):
@@ -51,6 +51,32 @@ class Browser:
 
     def until(self, condition):
         wait(lambda: self.js(condition), condition)
+
+    @contextmanager
+    def hold_response(self, method, path):
+        """Pause one real response until the block exits, even if an assertion fails."""
+        self.js(f"""(() => {{
+            const original = window.fetch;
+            const hold = window.heldResponse = {{original}};
+            const released = new Promise(resolve => hold.release = resolve);
+            window.fetch = async (url, options = {{}}) => {{
+                if (url !== {json.dumps(path)} || (options.method || 'GET') !== {json.dumps(method)})
+                    return original(url, options);
+                window.fetch = original;
+                const response = await original(url, options);
+                hold.ready = true;
+                await released;
+                return response;
+            }};
+        }})()""")
+        try:
+            yield lambda: self.until("window.heldResponse.ready")
+        finally:
+            self.js("""(() => {
+                window.fetch = window.heldResponse.original;
+                window.heldResponse.release();
+                delete window.heldResponse;
+            })()""")
 
     def login(self, host, password, cert):
         certificate = Gio.TlsCertificate.new_from_file(str(cert))
@@ -112,10 +138,11 @@ class Browser:
         if folder := os.getenv('YOUTV_SCREENSHOTS'):
             path = Path(folder) / f'{width}-{name}.png'
             path.parent.mkdir(parents=True, exist_ok=True)
-            # WebKit paints in a separate process. Wait for GTK to composite the frame.
-            painted = []
-            GLib.timeout_add(150, lambda: painted.append(True))
-            wait(lambda: painted, "GTK frame")
-            pixels = Gdk.pixbuf_get_from_window(self.web.get_window(), 0, 0, width, self.web.get_allocated_height())
-            pixels.savev(str(path), "png", [], [])
+            # Capture the web process's visible content directly. The GTK window
+            # can still show the previous route after WebKit has finished layout.
+            results = []
+            self.web.get_snapshot(WebKit2.SnapshotRegion.VISIBLE, WebKit2.SnapshotOptions.NONE,
+                                  None, lambda web, result: results.append(result))
+            wait(lambda: results, f"WebKit snapshot for {name}")
+            self.web.get_snapshot_finish(results[0]).write_to_png(str(path))
             print(path)

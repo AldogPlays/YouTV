@@ -192,27 +192,72 @@ class AdminUI(TransferFixture):
         browser.click('Save defaults')
         browser.until("document.body.innerText.includes('No changes.')")
 
-    def test_late_settings_response_cannot_undo_a_save(self):
+    def test_storage_keeps_edits_made_during_save(self):
         browser = self.browser()
-        # Hold the real GET response while the other panel saves a new default.
-        browser.js("""(() => {
-            const fetch = window.fetch;
-            window.fetch = async (path, options) => {
-                const response = await fetch(path, options);
-                if (path === '/api/programming' && !options.method) {
-                    await new Promise(resolve => window.resumeDefaults = resolve);
-                }
-                return response;
-            };
-        })()""")
-        browser.visit('settings', 'Save storage settings')
-        browser.until("!!window.resumeDefaults")
-        browser.fill('cache_gib', '19')
+        browser.visit('settings/storage', 'Save storage settings')
+        with browser.hold_response('POST', '/api/storage') as wait_for_response:
+            browser.fill('global_gib', '60')
+            browser.click('Save storage settings')
+            wait_for_response()
+            browser.fill('global_gib', '30')
+        browser.until("document.body.innerText.includes('Newer edits are still unsaved')")
+        limit = "document.querySelector('[name=global_gib]').value"
+        self.assertEqual(browser.js(limit), '30')
         browser.click('Save storage settings')
         browser.until("document.body.innerText.includes('Storage settings saved')")
-        browser.js("window.resumeDefaults()")
+        browser.visit('settings', 'Save storage settings')
+        self.assertEqual(browser.js(limit), '30')
+
+    def test_late_settings_response_cannot_undo_a_save(self):
+        browser = self.browser()
+        with browser.hold_response('GET', '/api/programming') as wait_for_response:
+            browser.visit('settings', 'Save storage settings')
+            wait_for_response()
+            browser.fill('cache_gib', '19')
+            browser.click('Save storage settings')
+            browser.until("document.body.innerText.includes('Storage settings saved')")
         browser.until("document.body.innerText.includes('Save defaults')")
         self.assertEqual(browser.js("document.querySelector('[name=freshness]').form.elements.cache_gib.value"), '19')
+
+    def test_overlapping_storage_and_download_saves(self):
+        browser = self.browser()
+        browser.visit('settings', 'Save storage settings')
+        browser.until("document.body.innerText.includes('Save download settings')")
+        storage = "document.querySelector('[name=global_gib]').form.elements"
+        downloads = "document.querySelector('[name=target_hours]').form.elements"
+        with browser.hold_response('POST', '/api/storage') as wait_for_response:
+            browser.js(f"{storage}.concurrency.value = 3")
+            browser.js(f"{storage}.bandwidth_mib.value = 12")
+            browser.click('Save storage settings')
+            wait_for_response()
+            browser.js(f"{downloads}.concurrency.value = 5")
+            browser.click('Save download settings')
+        browser.until("document.body.innerText.includes('Download settings saved')")
+        self.assertEqual(browser.js(f"{storage}.concurrency.value"), '5')
+        limits = f"[{downloads}.concurrency.value, {downloads}.bandwidth_mib.value]"
+        self.assertEqual(browser.js(limits), ['5', '12'])
+        browser.visit('settings/downloads', 'Save download settings')
+        self.assertEqual(browser.js(limits), ['5', '12'])
+
+    def test_channel_cache_budget_override_and_inheritance(self):
+        browser = self.browser()
+        browser.visit('channels/101', 'Programming ·')
+        browser.js("document.querySelector('.programming details').open = true")
+        browser.fill('cache_gib', '26')
+        browser.click('Save programming')
+        browser.until("document.body.innerText.includes('26 GiB')")
+        browser.visit('settings/programming', 'Save defaults')
+        browser.fill('cache_gib', '13')
+        browser.click('Save defaults')
+        browser.until("document.body.innerText.includes('Defaults saved')")
+        browser.visit('settings/storage', 'Save storage settings')
+        self.assertIn('101 — 0 B of 26 GiB', browser.content())
+        self.assertIn('102 — 0 B of 13 GiB', browser.content())
+        browser.visit('channels/101', '26 GiB')
+        browser.js("document.querySelector('.programming details').open = true")
+        browser.fill('cache_gib', '')
+        browser.click('Save programming')
+        browser.until("document.body.innerText.includes('13 GiB')")
 
     def test_settings_keep_drafts_and_share_saved_limits(self):
         browser = self.browser()

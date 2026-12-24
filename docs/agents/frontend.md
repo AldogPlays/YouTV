@@ -8,13 +8,16 @@ toolbar on navigation. Keep requests on the authenticated paths in
 `admin/static/api.js` and `admin/routes.py`.
 
 - **Channels** uses `lineup.js` for browsing and `channels.js` for editing.
-  Dashboard links open the editor by number. Setup embeds that same editor
-  without changing routes. Exercise both entry points when changing selection.
-- **Settings** renders sections together and individually. Check shared limits
-  in Storage, Programming and Downloads when changing their forms.
-- **Status** comes from different sources. Channel availability reports the
-  last published guide. Dashboard also checks broadcaster health. A published
-  Airing alone cannot confirm a viewer can tune in.
+  `channel-selection.js` resolves direct links, remembered choices and the
+  selection after creation, cancellation or deletion. Exercise both numbered
+  Dashboard links and the embedded Setup editor, which keeps its own route.
+- **Settings** uses `settings-edits.js` to order saves and reconcile shared
+  limits with unsaved drafts across Storage, Programming and Downloads.
+  Check both combined and individual sections. Channel overrides stay in
+  `programming.js`.
+- **Status** uses `readiness.js` for Channel labels and Setup progress.
+  Publication lets Setup continue. Only Dashboard also checks broadcaster
+  health before showing “On air”.
 
 ## From prototype to implementation
 
@@ -27,8 +30,11 @@ each acceptance criterion with the running admin UI and record the evidence.
 
 ## Browser checks
 
-Run `nix develop -c make test-ui` for the browser suite or
-`nix develop -c bash smoke/browser.sh AdminUI.test_empty_guide` for one case.
+Run `nix develop -c make test-ui` for the browser suite. For a focused run,
+pass one or more space-separated test names, for example
+`nix develop -c make test-ui UI_TESTS="AdminUI.test_empty_guide AdminUI.test_offline_broadcaster"`.
+`make check` and `make screenshots` always run the full browser suite.
+
 The launcher starts Xvfb, isolates WebKitGTK from the desktop and uses a
 temporary profile. Each case has a loopback HTTPS server, private certificate,
 administrator and disposable data. The existing transfer fixture simulates
@@ -40,5 +46,7 @@ content. The suite checks viewport width and page overflow automatically.
 Tables and the guide timeline may scroll within their own containers.
 
 Add cases in `smoke/ui.py` and keep browser plumbing in `smoke/browser.py`.
+For overlapping requests, use `Browser.hold_response` to pause one real
+response. See `test_storage_keeps_edits_made_during_save` for an example.
 Wait for the visible result of each asynchronous action. For a UI regression,
 reproduce it against the affected revision before verifying the fix.

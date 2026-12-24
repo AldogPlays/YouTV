@@ -3,6 +3,11 @@
 PYTHON ?= python3
 COMPOSE = docker-compose --env-file /dev/null -f compose.yaml
 
+# A focused run must never narrow the full check, including the pre-push hook.
+ifneq ($(MAKECMDGOALS),test-ui)
+override UI_TESTS :=
+endif
+
 check: lint compose test test-ui
 
 lint: lint-code
@@ -23,10 +28,10 @@ test:
 
 .PHONY: test-ui screenshots
 test-ui:
-	bash smoke/browser.sh
+	set -f; bash smoke/browser.sh $${UI_TESTS:-}
 
 screenshots:
-	YOUTV_SCREENSHOTS=.runtime/screenshots bash smoke/browser.sh AdminUI.test_channel_views
+	YOUTV_SCREENSHOTS=.runtime/screenshots bash smoke/browser.sh
 
 install-hooks:
 	@path=$$(git config --get core.hooksPath || true); \
