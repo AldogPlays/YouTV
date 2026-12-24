@@ -233,6 +233,7 @@ class AdminUI(TransferFixture):
             browser.js(f"{downloads}.concurrency.value = 5")
             browser.click('Save download settings')
         browser.until("document.body.innerText.includes('Download settings saved')")
+        browser.until("document.querySelector('[name=global_gib]').form.querySelector('[type=submit]')?.disabled === false")
         self.assertEqual(browser.js(f"{storage}.concurrency.value"), '5')
         limits = f"[{downloads}.concurrency.value, {downloads}.bandwidth_mib.value]"
         self.assertEqual(browser.js(limits), ['5', '12'])
@@ -241,11 +242,15 @@ class AdminUI(TransferFixture):
 
     def test_channel_cache_budget_override_and_inheritance(self):
         browser = self.browser()
+
+        def save_budget(value, expected):
+            browser.js("document.querySelector('.programming details').open = true")
+            browser.fill('cache_gib', value)
+            browser.click('Save programming')
+            browser.until(f"document.querySelector('.programming summary')?.innerText.includes('{expected} GiB')")
+
         browser.visit('channels/101', 'Programming ·')
-        browser.js("document.querySelector('.programming details').open = true")
-        browser.fill('cache_gib', '26')
-        browser.click('Save programming')
-        browser.until("document.body.innerText.includes('26 GiB')")
+        save_budget('26', 26)
         browser.visit('settings/programming', 'Save defaults')
         browser.fill('cache_gib', '13')
         browser.click('Save defaults')
@@ -254,10 +259,7 @@ class AdminUI(TransferFixture):
         self.assertIn('101 — 0 B of 26 GiB', browser.content())
         self.assertIn('102 — 0 B of 13 GiB', browser.content())
         browser.visit('channels/101', '26 GiB')
-        browser.js("document.querySelector('.programming details').open = true")
-        browser.fill('cache_gib', '')
-        browser.click('Save programming')
-        browser.until("document.body.innerText.includes('13 GiB')")
+        save_budget('', 13)
 
     def test_settings_keep_drafts_and_share_saved_limits(self):
         browser = self.browser()
