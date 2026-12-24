@@ -148,6 +148,32 @@ class AdminUI(TransferFixture):
         browser.until("document.body.innerText.includes('Create Channel')")
         self.assertEqual(browser.js('location.hash'), '#setup')
 
+    def test_setup_keeps_publication_when_cancelling_add(self):
+        configuration.settings(self.data, 'preferences', {'step': 'channels'})
+        browser = self.browser(360)
+        browser.visit('setup', 'Edit Channel')
+        self.publish()
+        browser.until("document.body.innerText.includes('has a published guide')")
+        browser.click('+ Add Channel')
+        browser.click('Cancel')
+        self.assertIn('has a published guide', browser.content())
+        self.assertFalse(browser.js("document.querySelector('.wizard > .actions button:last-child').disabled"))
+
+    def test_storage_reconciles_another_administrators_save(self):
+        first = self.browser()
+        first.visit('settings', 'Save storage settings')
+        second = self.browser()
+        second.visit('settings/storage', 'Save storage settings')
+        second.fill('global_gib', '75')
+        second.fill('concurrency', '5')
+        second.click('Save storage settings')
+        second.until("document.body.innerText.includes('Storage settings saved')")
+        first.fill('reserve_gib', '11')
+        first.click('Save storage settings')
+        first.until("document.body.innerText.includes('Storage settings saved')")
+        self.assertEqual(first.js("document.querySelector('[name=global_gib]').value"), '75')
+        self.assertEqual(first.js("document.querySelector('[name=scan_hours]').form.elements.concurrency.value"), '5')
+
     def test_failed_settings_save_does_not_publish_changes(self):
         browser = self.browser()
         browser.visit('settings', 'Save download settings')

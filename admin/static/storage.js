@@ -53,10 +53,10 @@ export async function storage(panel, bind) {
         status.textContent = 'Saving…';
         error.textContent = '';
         try {
-            const latest = await commit();
+            const {data, message} = await commit('Storage settings saved. Changes apply on the next scheduler cycle.');
             usageRevision++;
-            usage(summary, latest);
-            status.textContent = 'Storage settings saved. Changes apply on the next scheduler cycle.';
+            usage(summary, data);
+            status.textContent = message;
         } catch (err) {
             error.textContent = err.message;
             status.textContent = '';

@@ -58,7 +58,8 @@ export async function programming(panel, {channel, reload, bind}) {
         button.disabled = true;
         try {
             if (!channel) {
-                status.textContent = await saveDefaults() ? 'Defaults saved.' : 'No changes.';
+                const {message} = await saveDefaults('Defaults saved.');
+                status.textContent = message;
                 return;
             }
             const changes = {};

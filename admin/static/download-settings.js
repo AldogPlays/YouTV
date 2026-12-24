@@ -45,8 +45,8 @@ export async function downloadSettings(panel, bind) {
         error.textContent = '';
         status.textContent = 'Saving…';
         try {
-            status.textContent = await save()
-                ? 'Download settings saved. Changes apply on the next scheduler cycle.' : 'No changes.';
+            const {message} = await save('Download settings saved. Changes apply on the next scheduler cycle.');
+            status.textContent = message;
         } catch (err) {
             error.textContent = err.message;
             status.textContent = '';

@@ -16,12 +16,13 @@ function identity(element, channel) {
 
 
 const channelProgramming = (panel, channel, reload) => programming(panel, {channel, reload});
-const sections = [branding, channelProgramming, sources, deletion];
+const options = [branding, channelProgramming];
 
 export async function channels(view, {selection = channelSelection(), onAvailability}) {
     let lineup = await api(endpoint);
     if (!view.isConnected) return;
     const initial = selection.open(lineup);
+    let availability = lineup;
     view.className = 'channel-split';
     view.innerHTML = `<section aria-label="Channel selector">
         <select aria-label="Switch Channel"></select><button class="add">+ Add Channel</button>
@@ -41,6 +42,7 @@ export async function channels(view, {selection = channelSelection(), onAvailabi
             const result = await api(endpoint, body);
             if (!container.isConnected) return;
             lineup = result;
+            availability = lineup;
             const channel = selection.saved(lineup, body.number);
             if (channel) select(channel, 'Channel saved.');
         } catch (e) {
@@ -110,14 +112,16 @@ export async function channels(view, {selection = channelSelection(), onAvailabi
         const [rename, toggle] = header.querySelectorAll('button');
         rename.onclick = () => edit(channel);
         toggle.onclick = () => save({number: channel.number, action: channel.enabled === false ? 'enable' : 'disable'}, header);
-        updateStatus(lineup);
+        updateStatus(availability);
         async function reload() {
             const result = await api(endpoint);
             if (!header.isConnected) return;
             lineup = result;
+            availability = lineup;
             select(selection.choose(lineup));
         }
-        for (const render of channel.sources.length ? sections : [sources, branding, channelProgramming, deletion]) {
+        const sections = channel.sources.length ? [...options, sources] : [sources, ...options];
+        for (const render of [...sections, deletion]) {
             const section = document.createElement('section');
             detail.append(section);
             render(section, channel, reload);
@@ -148,7 +152,10 @@ export async function channels(view, {selection = channelSelection(), onAvailabi
         try {
             const current = lineup;
             const rows = await api('/api/availability');
-            if (current === lineup) updateStatus(rows);
+            if (current === lineup) {
+                availability = rows;
+                updateStatus(availability);
+            }
         } catch (error) {
             const summary = detail.querySelector('.readiness');
             if (summary) summary.textContent = error.message;
