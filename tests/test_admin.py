@@ -251,7 +251,7 @@ class WebAdministration(AdminServer):
         cookie = self.request("/api/setup", self.password)[2].split(";")[0]
         root = self.root / "data"
         configuration.save(root, [])
-        process = subprocess.Popen([sys.executable, str(Path("youtv.py").resolve()), "--watch"],
+        process = subprocess.Popen([sys.executable, str(Path(__file__).parents[1] / "src" / "youtv.py"), "--watch"],
                                    cwd=self.root)
 
         def wait_for_publication():

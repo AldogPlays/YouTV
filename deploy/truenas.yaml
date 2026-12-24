@@ -1,0 +1,48 @@
+# Replace the example LAN IP, dataset paths and UID:GID before installing.
+# Use the same published release tag for both images.
+services:
+  scheduler:
+    image: ghcr.io/aldogplays/youtv-scheduler:latest
+    user: "568:568"
+    init: true
+    tmpfs:
+      - /tmp
+    environment:
+      YOUTV_READY: /tmp/ready
+      YOUTV_BROADCASTER: broadcaster:8411
+      YOUTV_ADMIN: "0.0.0.0:8410"
+      YOUTV_PORT: "8409"
+    ports:
+      - "192.168.1.50:8410:8410"
+    volumes:
+      - type: bind
+        source: /mnt/tank/apps/youtv/private
+        target: /app/private
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/tank/apps/youtv/data
+        target: /app/data
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 5s
+      retries: 120
+    restart: unless-stopped
+  broadcaster:
+    image: ghcr.io/aldogplays/youtv-broadcaster:latest
+    user: "568:568"
+    init: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "192.168.1.50:8409:8409"
+    volumes:
+      - type: bind
+        source: /mnt/tank/apps/youtv/data
+        target: /app/data
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: unless-stopped

@@ -4,3 +4,9 @@ __pycache__/
 .runtime/
 .env
 /private/
+.env.*
+!.env.example
+*.pem
+cookies.txt
+.venv/
+.ruff_cache/

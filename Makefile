@@ -14,17 +14,18 @@ lint: lint-code
 	git diff --check HEAD
 
 lint-code:
-	ruff check --no-cache --target-version py311 --select E9,F *.py admin smoke/yt-dlp smoke/*.py
-	@for file in admin/static/*.js; do node --input-type=module --check < "$$file" || { echo "$$file" >&2; exit 1; }; done
+	ruff check --no-cache --target-version py311 --select E9,F src tests smoke/yt-dlp smoke/*.py
+	@for file in src/admin/static/*.js; do node --input-type=module --check < "$$file" || { echo "$$file" >&2; exit 1; }; done
 
 compose:
 	$(COMPOSE) config --quiet
 	$(COMPOSE) -f compose.vaapi.yaml config --quiet
 	$(COMPOSE) -f smoke/compose.yaml config --quiet
+	docker-compose --env-file /dev/null -f deploy/truenas.yaml config --quiet
 
 unexport YOUTV_TEST_FEED YOUTV_BROADCASTER YOUTV_TEST_DATA YOUTV_SCREENSHOTS
 test:
-	$(PYTHON) -B -m unittest -v
+	PYTHONPATH=src $(PYTHON) -B -m unittest discover -v -s tests -t .
 
 .PHONY: test-ui screenshots
 test-ui:

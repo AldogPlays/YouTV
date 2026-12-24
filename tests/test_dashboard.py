@@ -6,7 +6,7 @@ from threading import Thread
 import time
 from unittest.mock import patch
 
-from test_downloads import TransferFixture
+from tests.test_downloads import TransferFixture
 
 
 class Dashboard(TransferFixture):

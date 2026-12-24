@@ -5,7 +5,7 @@ from unittest.mock import patch
 import subprocess
 from pathlib import Path
 
-from test_downloads import TransferFixture
+from tests.test_downloads import TransferFixture
 
 
 class Eligibility(TransferFixture):

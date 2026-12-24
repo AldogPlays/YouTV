@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import json
 from pathlib import Path
 import subprocess
-from test_downloads import SimulatedTransfer
+from tests.test_downloads import SimulatedTransfer
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch

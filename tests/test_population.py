@@ -3,7 +3,7 @@ import json
 import subprocess
 import xml.etree.ElementTree as ET
 
-from test_downloads import TransferFixture
+from tests.test_downloads import TransferFixture
 
 
 class Population(TransferFixture):

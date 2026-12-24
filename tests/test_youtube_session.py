@@ -3,10 +3,10 @@ import json
 import os
 from pathlib import Path
 import subprocess
-from test_downloads import SimulatedTransfer
+from tests.test_downloads import SimulatedTransfer
 from unittest.mock import patch
 
-import test_admin
+from tests import test_admin
 import youtv
 
 

@@ -2,10 +2,10 @@
 
 ## Following a change
 
-Start at `admin/pages.py` for the signed-out form and authenticated shell.
-`admin/static/app.js` selects a page by URL hash and replaces the page and
+Start at `src/admin/pages.py` for the signed-out form and authenticated shell.
+`src/admin/static/app.js` selects a page by URL hash and replaces the page and
 toolbar on navigation. Keep requests on the authenticated paths in
-`admin/static/api.js` and `admin/routes.py`.
+`src/admin/static/api.js` and `src/admin/routes.py`.
 
 - **Channels** uses `lineup.js` for browsing and `channels.js` for editing.
   `channel-selection.js` resolves direct links, remembered choices and the

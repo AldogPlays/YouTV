@@ -6,10 +6,10 @@ a single run. The first run may download tools. The shell includes both Python
 versions and the standalone Compose client. It starts no Docker daemon.
 
 - During development, run a focused case such as
-  `python3 -B -m unittest -v test_population`.
+  `PYTHONPATH=src python3 -B -m unittest -v tests.test_population`.
 - `make lint` runs Ruff, checks browser modules with Node and checks the working
   diff against HEAD for whitespace errors.
-- `make compose` validates the base, VA-API and smoke configurations without
+- `make compose` validates the base, VA-API, TrueNAS and smoke configurations without
   loading the checkout's .env or starting services.
 - `make test` runs offline discovery. The HTTPS tests require loopback sockets.
   The disposable broadcaster test is expected to skip.
@@ -37,3 +37,14 @@ local clone for each distinct outgoing commit tip. Deletions need no check.
 A failed check stops the operation. The hooks run on the developer's machine
 and use no hosted runner minutes. They apply on branches containing the hook
 files and can be bypassed locally. Only push revisions you trust to run locally.
+
+## Local Docker launcher
+
+On a checkout with the local rootless Docker tools installed under
+`.runtime/docker/bin`, use `./compose-local` in place of `docker compose`.
+The launcher selects the user socket. Check the daemon with
+`systemctl --user status youtv-docker`. The launcher and user service are
+optional. A standard Docker Compose installation needs neither.
+
+Without Nix, use Python 3.11 or newer and OpenSSL for `make test`.
+For the standalone TrueNAS image check see [release images](../../deploy/README.md).

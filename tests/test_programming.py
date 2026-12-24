@@ -4,11 +4,11 @@ import random
 import subprocess
 from pathlib import Path
 
-from test_downloads import TransferFixture
+from tests.test_downloads import TransferFixture
 
 import configuration
-from test_admin import AdminServer
-from test_availability import PlaybackFixture
+from tests.test_admin import AdminServer
+from tests.test_availability import PlaybackFixture
 
 
 class Programming(AdminServer):

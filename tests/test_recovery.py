@@ -5,7 +5,7 @@ import subprocess
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from test_downloads import TransferFixture
+from tests.test_downloads import TransferFixture
 
 
 class Recovery(TransferFixture):

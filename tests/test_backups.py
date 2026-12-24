@@ -4,7 +4,7 @@ import os
 import subprocess
 from unittest.mock import patch
 
-from test_admin import AdminServer
+from tests.test_admin import AdminServer
 
 
 class Backups(AdminServer):
@@ -21,7 +21,7 @@ class Backups(AdminServer):
         return json.loads(data)
 
     def test_export_excludes_live_credentials(self):
-        from test_youtube_session import YouTubeSession
+        from tests.test_youtube_session import YouTubeSession
         self.assertEqual(self.request("/api/backup")[0], 401)
         result = subprocess.CompletedProcess([], 0, '{"id":"WL","entries":[]}', "")
         with patch("subprocess.run", return_value=result), patch("admin.notifications.HTTPSConnection"):
@@ -36,7 +36,7 @@ class Backups(AdminServer):
         self.assertEqual(self.api("restore", backup)["disconnected"], [])
 
     def test_clean_migration_and_restart(self):
-        from test_channels import RED
+        from tests.test_channels import RED
         self.api("channels", dict(action="create", number=101, name="Jazz"))
         self.api("channels", dict(action="branding", number=101, group="Music", description="Live", logo=RED))
         self.api("programming", dict(height=720, freshness=4))
@@ -136,7 +136,7 @@ class Backups(AdminServer):
 
     def test_restore_preserves_published_airings_and_media(self):
         import configuration
-        from test_availability import PlaybackFixture
+        from tests.test_availability import PlaybackFixture
         player = PlaybackFixture()
         player.prepare(self.root / "data")
         configuration.save(player.root, [player.first])

@@ -4,7 +4,7 @@ import os
 import time
 from unittest.mock import patch
 
-from test_downloads import TransferFixture
+from tests.test_downloads import TransferFixture
 
 
 class Notifications(TransferFixture):
@@ -54,7 +54,7 @@ class Notifications(TransferFixture):
 
     def test_only_conclusive_expiration_prompts_replacement(self):
         import subprocess
-        from test_youtube_session import YouTubeSession
+        from tests.test_youtube_session import YouTubeSession
         def validate(action, code, error):
             response = subprocess.CompletedProcess([], code, '{"id":"WL","entries":[]}', error)
             with patch("subprocess.run", return_value=response):

@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 import sqlite3
 import subprocess
-from test_downloads import SimulatedTransfer
+from tests.test_downloads import SimulatedTransfer
 import time
 from contextlib import closing
 import library

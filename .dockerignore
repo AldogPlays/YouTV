@@ -1,9 +1,8 @@
-data
-.jellyfin-key
-.git
-.runtime
-.env
-__pycache__
-private
+**
+!src/
+!src/*.py
+!src/admin/
+!src/admin/*.py
+!src/admin/static/
+!src/admin/static/**
 **/__pycache__
-test_*.py

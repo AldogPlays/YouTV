@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import configuration
 from smoke.browser import Browser
-from test_downloads import TransferFixture
+from tests.test_downloads import TransferFixture
 
 
 class AdminUI(TransferFixture):

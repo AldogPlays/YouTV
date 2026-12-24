@@ -3,8 +3,8 @@ import base64
 import json
 
 import configuration
-from test_admin import AdminServer
-from test_availability import PlaybackFixture
+from tests.test_admin import AdminServer
+from tests.test_availability import PlaybackFixture
 
 
 class Channels(AdminServer):

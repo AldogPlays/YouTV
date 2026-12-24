@@ -5,8 +5,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir 'yt-dlp[default]==2026.12.12'
 WORKDIR /app
-COPY *.py .
-COPY admin admin
+COPY src/*.py .
+COPY src/admin admin
 USER 1000:1000
 ENV HOME=/tmp
 CMD ["python", "-u", "youtv.py", "--watch"]

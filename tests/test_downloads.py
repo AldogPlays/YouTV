@@ -9,7 +9,7 @@ import time
 from unittest.mock import patch
 
 import configuration
-import test_admin
+from tests import test_admin
 import youtv
 
 

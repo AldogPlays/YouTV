@@ -11,7 +11,7 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 import broadcast
-from test_channels import RED, WIDE
+from tests.test_channels import RED, WIDE
 
 
 @unittest.skipUnless(os.getenv("YOUTV_TEST_FEED"), "requires a disposable broadcaster and data volume")

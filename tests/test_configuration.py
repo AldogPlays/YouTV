@@ -22,7 +22,7 @@ class ConfigurationTests(unittest.TestCase):
         self.legacy = self.base / "channels.toml"
 
     def scheduler(self, *args):
-        return subprocess.run([sys.executable, Path(__file__).with_name("youtv.py"), *args],
+        return subprocess.run([sys.executable, Path(youtv.__file__), *args],
                               cwd=self.base, capture_output=True, text=True, timeout=10)
 
     def test_import_rejects_numbers_that_round_in_the_browser(self):
@@ -42,7 +42,7 @@ class ConfigurationTests(unittest.TestCase):
     def test_migration_waits_for_storage_review_before_cleanup(self):
         from unittest.mock import patch
         from types import SimpleNamespace
-        from test_availability import PlaybackFixture
+        from tests.test_availability import PlaybackFixture
         fixture = PlaybackFixture()
         fixture.prepare(self.root)
         source = "https://www.youtube.com/@One"
@@ -149,7 +149,7 @@ sources = ["https://www.youtube.com/@News/videos"]
             self.assertEqual(configuration.load(self.root), [original])
 
     def test_bundled_lineup_only_migrates_for_an_existing_installation(self):
-        self.legacy.write_bytes(Path(__file__).with_name("channels.toml").read_bytes())
+        self.legacy.write_bytes((Path(__file__).parents[1] / "channels.toml").read_bytes())
         self.assertEqual(configuration.load(self.root, self.legacy), [])
         old_root = self.base / "existing"
         with closing(library.connect(old_root)) as db, db:

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import configuration
 from library import GIB
-from test_downloads import TransferFixture
+from tests.test_downloads import TransferFixture
 
 
 class Storage(TransferFixture):

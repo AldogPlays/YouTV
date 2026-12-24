@@ -4,8 +4,8 @@ import subprocess
 from unittest.mock import patch
 
 import configuration
-from test_availability import PlaybackFixture
-from test_admin import AdminServer
+from tests.test_availability import PlaybackFixture
+from tests.test_admin import AdminServer
 
 
 class Sources(AdminServer):

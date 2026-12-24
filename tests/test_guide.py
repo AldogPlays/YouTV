@@ -4,7 +4,7 @@ import json
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from test_downloads import TransferFixture
+from tests.test_downloads import TransferFixture
 
 
 class Guide(TransferFixture):

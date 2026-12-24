@@ -2,7 +2,7 @@
 import json
 
 import configuration
-from test_downloads import TransferFixture
+from tests.test_downloads import TransferFixture
 
 
 class Deletion(TransferFixture):
