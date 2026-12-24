@@ -11,7 +11,7 @@ while read -r local_ref oid remote_ref remote_oid; do
         unset $(git rev-parse --local-env-vars)
         scratch=$(mktemp -d)
         trap 'rm -rf -- "$scratch"' EXIT
-        git clone --quiet --local --no-checkout . "$scratch/repo"
+        git clone --quiet --local --no-hardlinks --no-checkout . "$scratch/repo"
         cd "$scratch/repo"
         git checkout --quiet --detach "$commit"
         nix develop -c make check
