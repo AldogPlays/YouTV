@@ -1,11 +1,11 @@
 """Public sign-in form and the authenticated navigation shell."""
 NAVIGATION = {
+    "dashboard": ("Dashboard", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"),
     "channels": ("Channels", "M3 5h18v13H3zM8 21h8M12 18v3M10 9l4 2.5-4 2.5z"),
     "guide": ("TV Guide", "M3 5h18v16H3zM3 10h18M3 15h18M9 10v11M7 3v4M17 3v4"),
     "library": ("Library", "M4 4v16M8 4v16M12 4v16M16 4l4 16"),
     "downloads": ("Downloads", "M12 3v12M6 9l6 6 6-6M4 16v5h16v-5"),
     "settings": ("Settings", "M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z"),
-    "dashboard": ("Dashboard", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"),
     "setup": ("Setup", "M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4"),
 }
 

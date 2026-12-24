@@ -56,7 +56,10 @@ export function sources(section, channel, reload) {
         result.replaceChildren(row);
     }
 
-    if (!channel.sources.length) list.textContent = 'No Sources assigned.';
+    if (!channel.sources.length) {
+        list.textContent = 'Paste a link or search YouTube, then preview and add your first Source.';
+        section.append(age.closest('label'));
+    }
     for (const url of channel.sources) {
         const row = document.createElement('div');
         row.className = 'channel-actions';

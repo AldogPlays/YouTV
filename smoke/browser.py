@@ -112,6 +112,10 @@ class Browser:
         if folder := os.getenv('YOUTV_SCREENSHOTS'):
             path = Path(folder) / f'{width}-{name}.png'
             path.parent.mkdir(parents=True, exist_ok=True)
+            # WebKit paints in a separate process. Wait for GTK to composite the frame.
+            painted = []
+            GLib.timeout_add(150, lambda: painted.append(True))
+            wait(lambda: painted, "GTK frame")
             pixels = Gdk.pixbuf_get_from_window(self.web.get_window(), 0, 0, width, self.web.get_allocated_height())
             pixels.savev(str(path), "png", [], [])
             print(path)

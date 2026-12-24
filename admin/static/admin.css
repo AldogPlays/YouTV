@@ -4,11 +4,11 @@
     --top: 60px;
     scroll-padding-top: 145px;
     font: 14px/1.45 "Open Sans", Arial, sans-serif;
-    --bg: #202124;
-    --panel: #2b2d31;
-    --line: #44474b;
+    --bg: #141820;
+    --panel: #202631;
+    --line: #394352;
     --muted: #b9bdc2;
-    --accent: #5bc0de;
+    --accent: #6dd5ee;
     background: var(--bg);
     color: #edf2f7;
 }
@@ -39,21 +39,20 @@ body.gold { --accent: #ffc230 }
 #access input, #access button { display: block; width: 100%; margin: 7px 0 16px }
 #access button { margin: 20px 0 0 }
 [role=alert]:not(:empty) { color: #ff9f95; margin-top: 12px }
-.topbar, aside, .toolbar { background: #33373b; color: #eee }
+.topbar, aside, .toolbar { background: #1b202a; color: #eee }
 .topbar {
     position: fixed; inset: 0 0 auto; height: var(--top); z-index: 6; display: flex;
-    align-items: center; padding-right: 12px; background: #272b30; border-bottom: 1px solid #17191b;
+    align-items: center; padding-right: 12px; background: #191e27; border-bottom: 1px solid #17191b;
 }
 .topbar a, nav a, .lineup a, #tools a { text-decoration: none; color: inherit }
-.topbar > :is(button, a:not(.home)), #tools :is(button, a, label) {
+.topbar > :is(button, a:not(.home)), #tools :is(button, a) {
     display: flex; align-items: center; justify-content: center; background: transparent; color: inherit;
     border: 0; padding: 0; height: 100%; width: 44px; font-size: 20px; font-weight: normal;
 }
-.topbar > :is(button, a):hover, #tools :is(button, a, label):hover, #tools .filtered,
-#tools label:focus-within, .search:focus-within { color: var(--accent) }
+.topbar > :is(button, a):hover, #tools :is(button, a):hover, .search:focus-within { color: var(--accent) }
 .home { width: var(--rail); padding-left: 22px }
 .topbar #menu { display: none }
-.search { display: flex; align-items: center; gap: 10px; margin-right: auto; padding-left: 19px; color: #ccc; min-width: 0 }
+.search { display: flex; align-items: center; gap: 10px; margin-right: auto; margin-left: 20px; padding-inline: 12px; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; color: var(--muted); min-width: 0 }
 .search input { background: none; border: 0; color: white; font-size: 16px; width: min(350px, 35vw); padding: 8px 0; min-width: 0 }
 .search input::placeholder { color: #aaa }
 .topbar svg, nav svg, #tools svg {
@@ -65,7 +64,7 @@ aside {
     display: flex; flex-direction: column; overflow: auto;
 }
 nav a { display: flex; align-items: center; padding: 12px 21px; gap: 13px; border-left: 3px solid transparent; font-size: 16px }
-nav a:hover, nav [aria-current] { background: #25282b; color: var(--accent) }
+nav a:hover, nav [aria-current] { background: var(--selected); color: var(--accent) }
 nav [aria-current] { border-color: currentColor }
 .subnav a { font-size: 14px; padding: 9px 10px 9px 56px; color: #c8cace }
 .subnav [aria-current] { border-color: transparent; color: var(--accent); background: transparent }
@@ -73,22 +72,23 @@ nav [aria-current] { border-color: currentColor }
 main { min-width: 0; flex: 1; margin-left: var(--rail); padding: var(--top) 20px 48px }
 .toolbar {
     position: sticky; top: var(--top); z-index: 4; display: flex; align-items: center;
-    margin: 0 -20px; padding: 0 12px; height: 72px; background: #3a3f44; box-shadow: 0 2px 5px #0004;
+    margin: 0 -20px; padding: 12px 20px; gap: 10px; flex-wrap: wrap;
+    min-height: 64px; border-bottom: 1px solid var(--line); background: var(--bg);
 }
-.toolbar h1 { margin: 0 8px; font-weight: 400; white-space: nowrap }
-.toolbar:has(#tools:not(:empty)) h1 { position: absolute; clip-path: inset(100%) }
-#tools { display: flex; flex: 1; height: 100%; overflow: auto }
-#tools :is(button, a, label) {
-    position: relative; flex: none; flex-direction: column; width: auto; min-width: 66px;
-    padding: 0 10px; font-size: 12px; gap: 5px; cursor: pointer;
+.toolbar h1 { margin: 0; font-weight: 600 }
+#tools { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex: auto; min-width: 0; flex-wrap: wrap }
+#tools:empty { display: none }
+#tools :is(button, a) {
+    width: auto; min-height: 38px; gap: 6px; padding: 6px 10px; font-size: 14px;
+    color: var(--muted); border-radius: 6px; border: 1px solid var(--line);
 }
-#tools span, #tools svg { font-size: 26px; width: 22px; height: 22px; line-height: 20px }
-#tools label select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
-#tools .spacer { flex: 1 }
+#tools a.primary, #tools a.primary:hover { background: var(--accent); color: #081c26; font-weight: 600 }
+#tools span { font-size: 18px; line-height: 1 }
 #tools :focus-visible { outline-offset: -3px }
-#application { font-size: 13px; margin: 12px 0 }
-#application:empty { min-height: 20px }
-#application button { margin-left: 8px }
+#application { font-size: 13px; margin: 14px 0; display: flex; align-items: center; gap: 10px; justify-content: space-between }
+#application:not(:empty) { padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--selected) }
+#application[data-state=failed] { border-color: #ff9f95 }
+#application button { background: transparent; color: var(--accent); padding: 4px; flex: none }
 #shortcuts { background: var(--panel); color: inherit; border: 1px solid var(--line); padding: 22px }
 #shortcuts::backdrop { background: #0009 }
 @media (max-width: 760px) {
@@ -98,13 +98,15 @@ main { min-width: 0; flex: 1; margin-left: var(--rail); padding: var(--top) 20px
     .topbar > :is(button, a:not(.home)) { width: 34px }
     .home { width: auto; padding: 0 }
     .home .brand { gap: 0; font-size: 0 }
-    .search { padding-left: 10px; gap: 5px }
+    .search { margin-left: 6px; padding-inline: 6px; gap: 5px }
     .search input { font-size: 14px }
     aside { display: none; width: 210px; box-shadow: 5px 5px 18px #0006 }
     .menu-open aside { display: flex }
     main { padding-inline: 12px }
-    .toolbar { height: 62px; margin: 0 -12px; padding: 0 3px }
-    #tools :is(button, a, label) { min-width: 52px; padding: 0 5px; font-size: 11px }
+    .toolbar { min-height: 56px; margin: 0 -12px; padding: 9px 12px; gap: 6px }
+    .toolbar h1 { font-size: 19px }
+    #tools :is(button, a) { padding: 5px 8px; font-size: 13px }
+    #application { font-size: 12px }
 }
 
 .wizard { max-width: 690px; border: 1px solid var(--line); background: var(--panel); border-radius: 2px; padding: clamp(14px, 3vw, 24px); overflow-wrap: anywhere }
@@ -155,6 +157,7 @@ main { min-width: 0; flex: 1; margin-left: var(--rail); padding: var(--top) 20px
 .channel-split { display: grid; grid-template-columns: minmax(210px, 28%) minmax(0, 1fr); gap: 16px; align-items: start; overflow-wrap: anywhere }
 .channel-split > section { border: 1px solid var(--line); border-radius: 2px; background: var(--panel); min-width: 0 }
 .channel-split .add { margin: 12px; width: calc(100% - 24px) }
+.channel-split > section > select { display: none }
 .channel-split .choices { max-height: 64vh; overflow: auto }
 .choices button { width: 100%; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; padding: 12px; border-radius: 0; border-top: 1px solid var(--line); background: transparent; color: inherit }
 .choices button:hover, .choices [aria-pressed=true] { background: var(--selected) }
@@ -174,7 +177,10 @@ main { min-width: 0; flex: 1; margin-left: var(--rail); padding: var(--top) 20px
 .channel-split section section { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px }
 @media (max-width: 850px) {
     .channel-split { grid-template-columns: minmax(0, 1fr) }
-    .channel-split .choices { max-height: 26vh }
+    .channel-split .choices { display: none }
+    .channel-split > section:first-child:not([hidden]) { display: flex; padding: 8px; gap: 8px }
+    .channel-split > section > select { display: block; min-width: 0; flex: 1 }
+    .channel-split .add { width: auto; margin: 0 }
 }
 
 .deletion label { display: block; margin: 8px 0 }
@@ -250,6 +256,16 @@ main { min-width: 0; flex: 1; margin-left: var(--rail); padding: var(--top) 20px
 .catalogue ol { margin: 8px 0 0; padding: 0 0 12px; list-style: none; color: var(--muted); max-height: 220px; overflow: auto }
 .catalogue footer { margin-top: 12px }
 
+.lineup-controls:not([hidden]), .lineup-summary:not([hidden]) { display: flex; align-items: center; gap: 12px }
+.lineup-controls label { display: flex; align-items: center; gap: 8px; color: var(--muted); min-width: 0 }
+.lineup-controls select { background: var(--panel); color: #edf2f7; min-width: 0 }
+.lineup-summary { margin: 14px 0; color: var(--muted); font-size: 13px }
+.lineup-summary button { border: 0; color: var(--accent); padding: 4px }
+@media (max-width: 850px) {
+    .lineup-controls:not([hidden]) { gap: 6px }
+    .lineup-controls label { display: grid; gap: 4px; flex: 1; font-size: 13px }
+    .lineup-controls select { width: 100%; padding-inline: 5px }
+}
 .lineup { overflow-wrap: anywhere }
 .lineup [data-state] { display: block; background: #62666b; color: white; text-align: center; font-size: 12px; font-weight: bold; line-height: 19px }
 .lineup [data-state=on-air] { background: #19864b }
@@ -258,13 +274,14 @@ main { min-width: 0; flex: 1; margin-left: var(--rail); padding: var(--top) 20px
 .lineup small { display: block; color: var(--muted); font-size: 13px }
 .lineup a:hover { color: var(--accent) }
 .lineup > a:only-child:not(:has(.poster)) { color: var(--accent) }
-.posters { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px }
-.posters > a { min-width: 0; background: var(--panel); box-shadow: 0 2px 6px #0005; text-align: center }
+.posters { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 16px }
+.posters > a { border-radius: 9px; overflow: hidden; min-width: 0; background: var(--panel); box-shadow: 0 2px 6px #0005; text-align: center }
+.posters > a:only-child:not(:has(.poster)), .lineup > p:only-child { grid-column: 1 / -1; padding: 24px }
 .posters > a:hover { outline: 2px solid var(--accent) }
 .posters > a > div:last-child { padding: 7px }
 .posters strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400 }
 .poster {
-    aspect-ratio: 2/3; position: relative; display: grid; place-items: center; container-type: inline-size;
+    aspect-ratio: 5/4; position: relative; display: grid; place-items: center; container-type: inline-size;
     background: linear-gradient(145deg, hsl(var(--hue) 46% 44%), hsl(calc(var(--hue) + 38) 45% 15%));
 }
 .poster::before { content: ""; position: absolute; inset: 0; background: linear-gradient(155deg, #fff1 28%, transparent 28% 68%, #0001 68%) }
@@ -290,7 +307,7 @@ main { min-width: 0; flex: 1; margin-left: var(--rail); padding: var(--top) 20px
 #tools strong { align-self: center; margin-left: 14px; font-weight: 400 }
 
 #tools [hidden] { display: none }
-#tools .tool-filter { margin-left: auto; align-self: center; padding: 7px; min-width: 0; flex: none }
+#tools .tool-filter { align-self: center; padding: 7px; min-width: 0; flex: none }
 .lineup td.programme { white-space: normal; min-width: 170px; max-width: 360px }
 .lineup.overview .programme { color: inherit }
 @media (max-width: 480px) {

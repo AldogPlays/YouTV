@@ -47,7 +47,7 @@ function overview(health, disk) {
             node('small', published ? 'Last publication · ' + date(published) : 'Waiting for first publication.')),
         row(node('strong', 'Broadcaster'), node('b', label(broadcaster), broadcaster === 'offline'),
             node('small', instructions[broadcaster])),
-        row(link('Storage', 'settings'),
+        row(link('Storage', 'settings/storage'),
             node('b', size(disk.physical_bytes) + ' / ' + size(disk.limit_bytes), disk.paused),
             node('small', size(disk.free_bytes) + ' free · ' + size(disk.reserve_bytes) + ' reserve')));
     if (disk.paused || disk.cleanup) {
@@ -62,7 +62,7 @@ function overview(health, disk) {
 function render(health, channels, population, disk, jobs) {
     const fragment = document.createDocumentFragment();
     fragment.append(overview(health, disk), heading('Channels', 'channels', 'Manage Channels'));
-    if (!channels.length) fragment.append(link('Add your first Channel', 'channels'));
+    if (!channels.length) fragment.append(link('Add your first Channel', 'channels/new'));
     const counts = new Map(population.channels.map(c => [c.number, c.playable]));
     for (const {number, name, state, cause} of channels) {
         const channel = link(number + ' · ' + name, 'channels/' + number);

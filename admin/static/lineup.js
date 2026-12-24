@@ -3,7 +3,7 @@ import {api} from './api.js';
 import {mark} from './branding.js';
 import {channels, states} from './channels.js';
 
-export const channelLinks = [['new', 'Add New'], ['editor', 'Channel Editor']];
+export const channelLinks = [['new', 'Add Channel'], ['editor', 'Channel Editor']];
 
 const sorts = {
     Number: (a, b) => a.number - b.number,
@@ -99,43 +99,47 @@ function table(items, guide) {
     return table;
 }
 
-function choice(tools, label, path, options, initial) {
-    const wrap = node('label');
-    wrap.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
-    wrap.append(label + ' ▾');
+function choice(controls, label, options, initial) {
+    const wrap = node('label', label);
     const select = node('select');
     select.setAttribute('aria-label', label);
     for (const [key, title] of Object.entries(options)) select.add(new Option(title, key));
     if (Object.hasOwn(options, initial)) select.value = initial;
     wrap.append(select);
-    tools.append(wrap);
+    controls.append(wrap);
     return select;
 }
 
 export async function lineup(view, {target, tools, search}) {
     if (target !== undefined) return channels(view, target);
-    tools.innerHTML = `<button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>Refresh</button>`;
-    for (const [key, title] of channelLinks) {
-        const link = node('a');
-        link.href = '#channels/' + key;
-        link.innerHTML = key === 'new' ? '<span>+</span>' :
-            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H4v16h16V10M9 15l1-4L19 2l3 3-9 9z"/></svg>';
-        link.append(title);
-        tools.append(link);
-    }
-    const spacer = node('div');
-    spacer.className = 'spacer';
-    tools.append(spacer);
+    tools.innerHTML = `<button aria-label="Refresh Channels" title="Refresh Channels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button>
+        <a class="primary" href="#channels/new">+ Add Channel</a>`;
     const refresh = tools.querySelector('button');
-    const mode = choice(tools, 'View', 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    const controls = node('div');
+    controls.className = 'lineup-controls';
+    const mode = choice(controls, 'View',
         {posters: 'Posters', table: 'Table', overview: 'Overview'}, preference('channel-view'));
-    const sort = choice(tools, 'Sort', 'M5 3v18m-4-4 4 4 4-4M11 5h4M11 12h7M11 19h10',
-        {Number: 'Channel number', Name: 'Name', Playable: 'Playable Episodes'}, preference('channel-sort'));
-    const filter = choice(tools, 'Filter', 'M2 4h20l-8 9v6l-4 2v-8z', {all: 'All', ...states}, 'all');
+    const sort = choice(controls, 'Sort',
+        {Number: 'Number', Name: 'Name', Playable: 'Playable'}, preference('channel-sort'));
+    const filter = choice(controls, 'Filter', {all: 'All', ...states}, 'all');
+    const summary = node('div');
+    summary.className = 'lineup-summary';
+    const count = node('span', 'Loading Channels…');
+    count.setAttribute('role', 'status');
+    const clear = node('button', 'Clear filters');
+    clear.className = 'secondary';
+    clear.hidden = true;
+    clear.onclick = () => {
+        search.value = '';
+        filter.value = 'all';
+        draw();
+        search.focus();
+    };
+    summary.append(count, clear);
     const error = node('div');
     error.setAttribute('role', 'alert');
     const list = node('div');
-    view.append(error, list);
+    view.append(controls, summary, error, list);
     let items, guide;
     let nextGuideRefresh = 0;
     async function updateGuide() {
@@ -157,6 +161,11 @@ export async function lineup(view, {target, tools, search}) {
         const query = search.value.trim().toLowerCase();
         const matches = items.filter(c => (filter.value === 'all' || c.state === filter.value) &&
             (c.number + ' ' + c.name).toLowerCase().includes(query)).sort(sorts[sort.value]);
+        controls.hidden = !items.length;
+        summary.hidden = !items.length;
+        clear.hidden = !query && filter.value === 'all';
+        count.textContent = (clear.hidden ? '' : matches.length + ' of ') + items.length +
+            (items.length === 1 ? ' Channel' : ' Channels');
         list.className = 'lineup ' + mode.value;
         if (!items.length) {
             const add = node('a', 'Add your first Channel');
@@ -170,10 +179,6 @@ export async function lineup(view, {target, tools, search}) {
             list.replaceChildren(...matches.map(c => card(c, mode.value === 'overview', guide)));
         }
         if (focused) [...list.querySelectorAll('a')].find(a => a.href === focused)?.focus({preventScroll: true});
-        for (const control of [mode, sort, filter]) {
-            control.parentElement.title = control.selectedOptions[0].textContent;
-        }
-        filter.parentElement.classList.toggle('filtered', filter.value !== 'all');
     }
     mode.onchange = () => { preference('channel-view', mode.value); draw(); updateGuide(); };
     sort.onchange = () => { preference('channel-sort', sort.value); draw(); };
@@ -208,6 +213,7 @@ export async function lineup(view, {target, tools, search}) {
             }
             draw();
         } catch (e) {
+            if (!items) count.textContent = 'Could not load Channels. Try refreshing.';
             error.textContent = e.message;
         } finally {
             refresh.disabled = false;

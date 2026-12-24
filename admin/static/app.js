@@ -85,7 +85,7 @@ async function render() {
         current.after(group);
     }
     toggleMenu(false);
-    const title = selected?.[1] || current.textContent;
+    const title = typeof target === 'number' ? 'Channel Editor' : selected?.[1] || current.textContent;
     document.querySelector('h1').textContent = title;
     document.title = title + ' · YouTV';
     const tools = document.createElement('div');
@@ -96,7 +96,7 @@ async function render() {
     if (key !== 'channels') search.value = '';
     window.scrollTo(0, 0);
     try {
-        if (key === 'guide' || key === 'library' || (key === 'channels' && target !== undefined)) {
+        if (key === 'channels' && target !== undefined) {
             tools.innerHTML = '<a href="#channels"><span>←</span>All Channels</a>';
         }
         await pages[key](view, {target, tools, search});
@@ -129,33 +129,40 @@ if (form) {
         }
     };
     const status = document.querySelector('#application');
+    let lastApplication;
     async function checkApplication() {
         try {
             const {state, refresh} = await api('/api/application');
+            if (lastApplication?.state === state && lastApplication.refresh === refresh) return;
+            lastApplication = {state, refresh};
             status.dataset.state = state;
             status.textContent = {
                 saved: 'Configuration saved. Waiting for the scheduler.',
                 pending: 'Configuration pending. Preparing the guide.',
-                applied: 'Configuration applied.' + (refresh ? ' Refresh guide data in Jellyfin Live TV.' : ''),
+                applied: refresh ? 'Refresh guide data in Jellyfin Live TV.' : 'Configuration applied.',
                 failed: 'Configuration failed to apply. The scheduler will retry automatically.'
             }[state];
             if (state === 'applied' && refresh) {
                 const done = document.createElement('button');
-                done.textContent = 'Guide refreshed';
+                done.textContent = 'Mark as refreshed';
                 done.onclick = async () => {
                     try {
                         await api('/api/application', {acknowledge: true});
                         status.textContent = 'Configuration applied.';
                     } catch (error) {
                         status.textContent = error.message;
+                    } finally {
+                        lastApplication = null;
                     }
                 };
                 status.append(' ', done);
             }
         } catch (error) {
+            lastApplication = null;
             status.textContent = error.message;
+        } finally {
+            setTimeout(checkApplication, 4000);
         }
-        setTimeout(checkApplication, 4000);
     }
     navigation();
     checkApplication();

@@ -17,16 +17,19 @@ function identity(element, channel) {
 
 const sections = [branding, programming, sources, deletion];
 
-export async function channels(view, target) {
+export async function channels(view, target, onAvailability) {
     let lineup = await api(endpoint);
     if (!view.isConnected) return;
     const direct = typeof target === 'number';
     let selected = direct ? target : Number(preference('channel'));
     view.className = 'channel-split';
-    view.innerHTML = `<section aria-label="Channel selector"><button class="add">+ Add Channel</button>
+    view.innerHTML = `<section aria-label="Channel selector">
+        <select aria-label="Switch Channel"></select><button class="add">+ Add Channel</button>
         <div class="choices"></div></section><section aria-label="Channel inspector"></section>`;
     const choices = view.querySelector('.choices');
     const detail = view.lastElementChild;
+    const switcher = view.querySelector('select');
+    switcher.onchange = () => select(Number(switcher.value));
     const add = view.querySelector('.add');
     add.onclick = () => edit();
 
@@ -65,6 +68,7 @@ export async function channels(view, target) {
             name.focus();
         } else {
             for (const button of choices.children) button.setAttribute('aria-pressed', 'false');
+            switcher.selectedIndex = -1;
             number.focus();
         }
         const cancel = form.querySelector('.secondary');
@@ -82,8 +86,11 @@ export async function channels(view, target) {
     function select(number, message = '') {
         const channel = lineup.find(item => item.number === number) || lineup[0];
         choices.replaceChildren();
-        add.hidden = !channel;
+        view.firstElementChild.hidden = !channel;
+        view.classList.toggle('new-channel', !channel);
+        switcher.replaceChildren();
         if (!channel) {
+            onAvailability?.([]);
             if (direct) location.replace('#channels/new');
             else edit();
             return;
@@ -94,6 +101,7 @@ export async function channels(view, target) {
         }
         preference('channel', selected);
         for (const item of lineup) {
+            switcher.add(new Option(item.number + ' · ' + item.name, item.number, false, item === channel));
             const button = document.createElement('button');
             button.setAttribute('aria-pressed', item === channel);
             identity(button, item);
@@ -118,7 +126,7 @@ export async function channels(view, target) {
             lineup = result;
             select(selected);
         }
-        for (const render of sections) {
+        for (const render of channel.sources.length ? sections : [sources, branding, programming, deletion]) {
             const section = document.createElement('section');
             detail.append(section);
             render(section, channel, reload);
@@ -126,6 +134,7 @@ export async function channels(view, target) {
     }
 
     function updateStatus(rows) {
+        onAvailability?.(rows);
         const byNumber = new Map(rows.map(row => [row.number, row]));
         lineup.forEach((channel, index) => {
             const status = byNumber.get(channel.number) || channel;
@@ -135,7 +144,7 @@ export async function channels(view, target) {
             label.dataset.state = status.state;
             const summary = detail.querySelector('.readiness');
             if (summary && channel.number === selected) {
-                summary.textContent = states[status.state] + ' · ' + status.cause + ' · ' + status.playable + ' playable';
+                summary.textContent = status.cause + (status.playable ? ' · ' + status.playable + ' playable' : '');
             }
         });
     }
@@ -154,7 +163,9 @@ export async function channels(view, target) {
     async function refresh() {
         if (!view.isConnected) return;
         try {
-            updateStatus(await api('/api/availability'));
+            const current = lineup;
+            const rows = await api('/api/availability');
+            if (current === lineup) updateStatus(rows);
         } catch (error) {
             const summary = detail.querySelector('.readiness');
             if (summary) summary.textContent = error.message;

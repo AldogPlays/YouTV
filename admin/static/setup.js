@@ -53,17 +53,17 @@ export async function setup(view) {
             stage.append(panel);
             youtube(panel, connected => next.textContent = connected ? 'Continue' : 'Skip sign-in');
         } else if (step === 'channels') {
-            stage.innerHTML = `<h2>Add your first Channel</h2>
-                <p>Create a Channel, then preview and add a Creator or playlist.
-                YouTV publishes the guide automatically. If no Episode is ready,
-                check <a href="#downloads">Downloads</a> or try another Source.</p>
+            stage.innerHTML = `<h2>Set up a Channel</h2>
+                <p>YouTV publishes the guide automatically when the first Episode is ready.
+                Track progress in <a href="#downloads">Downloads</a>.</p>
                 <div></div>`;
-            channels(stage.querySelector('div')).catch(error => {
-                stage.querySelector('div').textContent = error.message;
-            });
             action('Back', 'youtube', true);
             const next = action('Continue to Jellyfin', 'jellyfin');
-            progress(stage, state.availability, next);
+            const show = progress(stage, state.availability, next);
+            const editor = stage.querySelector('div');
+            channels(editor, undefined, show).catch(error => {
+                editor.textContent = error.message;
+            });
         } else {
             jellyfin(stage, state.feed_port);
             progress(stage, state.availability);
@@ -146,8 +146,8 @@ function progress(stage, rows, next) {
     function show(rows) {
         const ready = rows.find(row => row.state === 'on-air');
         message.textContent = ready
-            ? ready.name + ' is on air. Ready to connect Jellyfin.'
-            : rows[0]?.cause || 'Waiting for your first Channel.';
+            ? ready.name + ' has a published guide. Check broadcaster health on the Dashboard before tuning in.'
+            : next ? '' : rows[0]?.cause || 'Waiting for your first Channel.';
         if (next) next.disabled = !ready;
     }
     async function refresh() {
@@ -160,6 +160,8 @@ function progress(stage, rows, next) {
         setTimeout(refresh, 5000);
     }
     show(rows);
+    // The embedded editor already refreshes availability and sees saves immediately.
+    if (next) return show;
     setTimeout(refresh, 5000);
 }
 
