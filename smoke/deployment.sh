@@ -12,7 +12,7 @@ cleanup() {
         chown -R --reference=/fixture /fixture/data /fixture/private
     rm -rf -- "$work"
 }
-sed -e "s|ghcr.io/aldogplays/youtv-|$prefix-|g" \
+sed -e "s|ghcr.io/aldogplays/youtv-\(.*\):v[0-9.]*$|$prefix-\1:latest|" \
     -e "s|/mnt/tank/apps/youtv/|$work/|g" \
     -e 's/192.168.1.50:8410:/127.0.0.1:28410:/' \
     -e 's/192.168.1.50:8409:/127.0.0.1:28409:/' deploy/truenas.yaml > "$work/compose.yaml"

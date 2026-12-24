@@ -1,6 +1,6 @@
 # Deploy YouTV
 
-Use the [source build](../README.md#run-it-with-docker-compose) with Docker Compose, or install the [standalone TrueNAS YAML](../deploy/truenas.yaml) once both release images are available. Both paths run one scheduler and one broadcaster. Jellyfin runs separately.
+Use the [source build](../README.md#run-it-with-docker-compose) with Docker Compose or install the [standalone TrueNAS YAML](../deploy/truenas.yaml). Both paths run one scheduler and one broadcaster. Jellyfin runs separately.
 
 ## Storage and network
 
@@ -25,13 +25,13 @@ Do not forward these ports to the internet. The scheduler needs outbound access 
 
 ## TrueNAS
 
-Use a Docker-based TrueNAS installation with [Custom App via YAML](https://www.truenas.com/docs/scale/24.10/scaleuireference/apps/installcustomappscreens/). The release workflow targets Linux x86-64. The template has no build context, local configuration file or required environment file.
+The [TrueNAS Compose file](../deploy/truenas.yaml) uses two prebuilt Linux x86-64 images pinned to `v0.1.1`. A fresh install needs no checkout, build service, `.env` or `channels.toml`.
 
-1. Check the [releases](https://github.com/AldogPlays/YouTV/releases) and confirm both GHCR images are available to the NAS. Before the first publication, use the source build on a Docker host. A private package requires registry credentials.
-2. Create the two datasets above. Replace both occurrences of `568:568` with the actual UID and GID if different. The sample account must have write access to both datasets.
-3. In **Apps → Discover Apps → ⋮ → Install via YAML**, name the app `youtv` and paste [deploy/truenas.yaml](../deploy/truenas.yaml). Replace both instances of `192.168.1.50` with a static NAS IPv4 address. Update all three host paths. A missing path intentionally fails startup.
-4. Replace both `latest` tags with the same published version for predictable upgrades. If changing host port 8409, also update `YOUTV_PORT`. Leave the container ports alone.
-5. Install, open `https://NAS-IP:8410`, [verify the certificate](administration.md) and [set up Jellyfin](../README.md#watch-the-first-channel). No `channels.toml` is needed for a fresh installation.
+1. Create the two datasets above. Give the app account write access to both. Restrict access to the two published ports before installing.
+2. For private images, open **Apps → Configuration → Sign-in to a Docker registry → Add Registry → Other Registry**. Use `ghcr.io`, a GitHub username with access to both packages and a classic personal access token with `read:packages` as the password. Keep the token out of the YAML. See [TrueNAS registry setup](https://apps.truenas.com/getting-started/initial-setup/) and [GitHub registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+3. Open **Apps → Discover Apps → ⋮ → Install via YAML**, name the app `youtv` and paste [deploy/truenas.yaml](../deploy/truenas.yaml). See [Installing Custom Apps](https://apps.truenas.com/managing-apps/installing-custom-apps/).
+4. Replace both instances of `192.168.1.50` with the NAS LAN address. Replace `/mnt/tank/apps/youtv` in all three mounts and `568:568` in both services with the actual paths and UID:GID. Missing directories intentionally fail startup. If changing host port 8409, also update `YOUTV_PORT`.
+5. Install, open `https://NAS-IP:8410`, [verify the certificate](administration.md) and [set up Jellyfin](../README.md#watch-the-first-channel).
 
 ## Docker Compose from source
 

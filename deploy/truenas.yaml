@@ -2,7 +2,7 @@
 # Use the same published release tag for both images.
 services:
   scheduler:
-    image: ghcr.io/aldogplays/youtv-scheduler:latest
+    image: ghcr.io/aldogplays/youtv-scheduler:v0.1.1
     user: "568:568"
     init: true
     tmpfs:
@@ -31,7 +31,7 @@ services:
       retries: 120
     restart: unless-stopped
   broadcaster:
-    image: ghcr.io/aldogplays/youtv-broadcaster:latest
+    image: ghcr.io/aldogplays/youtv-broadcaster:v0.1.1
     user: "568:568"
     init: true
     tmpfs:
