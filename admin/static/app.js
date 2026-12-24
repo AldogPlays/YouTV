@@ -1,16 +1,17 @@
+import {preference} from './ui-preferences.js';
 import {library} from "./library.js";
 import {api} from './api.js';
-import {downloads} from './downloads.js';
+import {downloads, downloadLinks} from './downloads.js';
 import {setup} from './setup.js';
 import {dashboard} from './dashboard.js';
 import {guide} from './guide.js';
-import {lineup} from './lineup.js';
+import {lineup, channelLinks} from './lineup.js';
 import {settings, settingsLinks} from './settings.js';
 
 const pages = {dashboard, setup, channels: lineup, guide, library, downloads, settings};
 const children = {
-    channels: [['new', 'Add New'], ['editor', 'Channel Editor']],
-    downloads: [['queue', 'Queue'], ['history', 'History'], ['failures', 'Failures']],
+    channels: channelLinks,
+    downloads: downloadLinks,
     settings: settingsLinks,
 };
 const search = document.querySelector('#search');
@@ -27,10 +28,10 @@ function navigation() {
         document.body.classList.toggle('gold', gold);
         accent.setAttribute('aria-pressed', gold);
     }
-    setAccent(localStorage.getItem('accent') === 'gold');
+    setAccent(preference('accent') === 'gold');
     accent.onclick = () => {
         setAccent(!document.body.classList.contains('gold'));
-        localStorage.setItem('accent', document.body.classList.contains('gold') ? 'gold' : 'blue');
+        preference('accent', document.body.classList.contains('gold') ? 'gold' : 'blue');
     };
     document.querySelector('#help').onclick = () => document.querySelector('#shortcuts').showModal();
     menu.onclick = () => toggleMenu(menu.getAttribute('aria-expanded') !== 'true');
@@ -63,7 +64,8 @@ async function render() {
     const key = !route ? 'setup' : Object.hasOwn(pages, route) ? route : 'dashboard';
     const links = children[key] || [];
     const selected = links.find(([id]) => id === child);
-    const channel = key === 'channels' && /^\d+$/.test(child);
+    const target = key === 'channels' && child && !selected
+        ? (/^[1-9][0-9]*$/.test(child) ? Number(child) : NaN) : selected?.[0];
     const current = document.querySelector('nav a[href="#' + key + '"]');
     document.querySelector('nav .subnav')?.remove();
     document.querySelector('nav [aria-current]')?.removeAttribute('aria-current');
@@ -94,7 +96,10 @@ async function render() {
     if (key !== 'channels') search.value = '';
     window.scrollTo(0, 0);
     try {
-        await pages[key](view, {target: channel ? child : selected?.[0], tools, search});
+        if (key === 'guide' || key === 'library' || (key === 'channels' && target !== undefined)) {
+            tools.innerHTML = '<a href="#channels"><span>←</span>All Channels</a>';
+        }
+        await pages[key](view, {target, tools, search});
     } catch (error) {
         view.textContent = error.message;
     }

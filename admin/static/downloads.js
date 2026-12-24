@@ -80,8 +80,9 @@ function jobRow(job, update) {
     return row;
 }
 
-export async function downloads(view, {target: selected = 'queue', tools}) {
+export const downloadLinks = [['queue', 'Queue', '↓'], ['history', 'History', '↶'], ['failures', 'Failures', '⚠']];
 
+export async function downloads(view, {target: selected = 'queue', tools}) {
     const list = element('div');
     const error = element('div');
     error.setAttribute('role', 'alert');
@@ -110,11 +111,9 @@ export async function downloads(view, {target: selected = 'queue', tools}) {
             queue: 'No downloads queued.', history: 'No download history.', failures: 'No failures.'
         }[selected]));
     }
-    for (const title of ['Queue', 'History', 'Failures']) {
-        const key = title.toLowerCase();
+    for (const [key, title, icon] of downloadLinks) {
         const button = element('button');
-        const icons = {queue: '↓', history: '↶', failures: '⚠'};
-        button.append(element('span', icons[key]), element('small', title));
+        button.append(element('span', icon), element('small', title));
         button.dataset.title = title;
         button.onclick = () => {
             location.hash = 'downloads/' + key;

@@ -1,3 +1,4 @@
+import {preference} from './ui-preferences.js';
 import {branding, mark} from "./branding.js";
 import {programming} from './programming.js';
 import {deletion} from './deletion.js';
@@ -5,7 +6,7 @@ import {api} from './api.js';
 import {sources} from "./sources.js";
 
 const endpoint = '/api/channels';
-export const states = {empty: 'Empty', preparing: 'Preparing', 'on-air': 'On air', disabled: 'Disabled', failed: 'Failed'};
+export const states = {empty: 'Empty', preparing: 'Preparing', 'on-air': 'Published', disabled: 'Disabled', failed: 'Failed'};
 
 function identity(element, channel) {
     const title = document.createElement('strong');
@@ -19,7 +20,8 @@ const sections = [branding, programming, sources, deletion];
 export async function channels(view, target) {
     let lineup = await api(endpoint);
     if (!view.isConnected) return;
-    let selected = Number(target) || Number(sessionStorage.getItem('channel'));
+    const direct = typeof target === 'number';
+    let selected = direct ? target : Number(preference('channel'));
     view.className = 'channel-split';
     view.innerHTML = `<section aria-label="Channel selector"><button class="add">+ Add Channel</button>
         <div class="choices"></div></section><section aria-label="Channel inspector"></section>`;
@@ -81,12 +83,16 @@ export async function channels(view, target) {
         const channel = lineup.find(item => item.number === number) || lineup[0];
         choices.replaceChildren();
         add.hidden = !channel;
-        if (!channel) return edit();
+        if (!channel) {
+            if (direct) location.replace('#channels/new');
+            else edit();
+            return;
+        }
         selected = channel.number;
-        if (Number(target)) {
+        if (direct) {
             history.replaceState(null, '', '#channels/' + selected);
         }
-        sessionStorage.setItem('channel', selected);
+        preference('channel', selected);
         for (const item of lineup) {
             const button = document.createElement('button');
             button.setAttribute('aria-pressed', item === channel);
@@ -140,7 +146,7 @@ export async function channels(view, target) {
         edit();
         return;
     }
-    if (Number(target) && !lineup.some(item => item.number === selected)) {
+    if (direct && !lineup.some(item => item.number === selected)) {
         view.textContent = 'Channel no longer exists.';
         return;
     }

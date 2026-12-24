@@ -1,3 +1,4 @@
+import {preference} from './ui-preferences.js';
 import {api} from './api.js';
 
 function node(tag, text) {
@@ -62,7 +63,7 @@ function episode(item, channels, selected, refresh, alert) {
     return details;
 }
 
-export async function library(view) {
+export async function library(view, {tools}) {
     view.className = 'catalogue';
     view.innerHTML = `<form>
         <input name="q" type="search" placeholder="Title or Creator" aria-label="Title or Creator">
@@ -74,6 +75,12 @@ export async function library(view) {
         <button>Search</button><button type="reset" class="secondary">Clear</button>
         </form><p role="alert"></p><section></section><footer></footer>`;
     const form = view.querySelector('form');
+    form.id = 'library-search';
+    const availability = form.elements.availability;
+    availability.setAttribute('form', form.id);
+    availability.className = 'tool-filter';
+    availability.onchange = () => form.requestSubmit();
+    tools.append(availability);
     const list = view.querySelector('section');
     const pager = view.querySelector('footer');
     const alert = view.querySelector('[role=alert]');
@@ -84,7 +91,7 @@ export async function library(view) {
     async function load(firstPage) {
         const id = ++request;
         const filters = new URLSearchParams(new FormData(form));
-        localStorage.setItem(key, filters.toString());
+        preference(key, filters.toString());
         filters.set('offset', offset);
         try {
             const data = firstPage || await api('/api/library?' + filters);
@@ -108,7 +115,7 @@ export async function library(view) {
     const {channels, sources} = firstPage;
     for (const c of channels) form.elements.channel.add(new Option(c.number + ' · ' + c.name, c.number));
     for (const s of sources) form.elements.source.add(new Option(s.replace(/^https?:\/\/(www\.)?youtube\.com\//, ''), s));
-    for (const [name, value] of new URLSearchParams(localStorage.getItem(key) || '')) {
+    for (const [name, value] of new URLSearchParams(preference(key) || '')) {
         const field = form.elements.namedItem(name);
         if (field && (field.tagName === 'INPUT' || [...field.options].some(o => o.value === value))) field.value = value;
     }

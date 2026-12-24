@@ -27,3 +27,5 @@ Open **Channels** to browse the lineup. Use **View** to switch between Posters, 
 Press **/** to search by Channel name or number from any page. Select a Channel to manage its branding, programming and Sources. **All Channels** returns to the list. Use **Add New** to create a Channel or **Channel Editor** to switch between Channels while editing.
 
 On smaller screens, use the menu at the top left to reach the other pages. Downloads and Settings expand to show their sections. The two-tone circle in the top bar switches between blue and gold accents.
+
+A **Published** badge means the Channel has a published guide. Check **Dashboard** for broadcaster health. Table and Overview show the current or next scheduled Airing when the published Channel matches the saved name and number.

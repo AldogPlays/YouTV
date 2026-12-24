@@ -44,7 +44,14 @@ export async function guide(view, {tools}) {
     const jump = add(tools, 'button');
     add(jump, 'span', '◷');
     jump.append('Now');
+    jump.hidden = true;
     const current = add(tools, 'strong');
+    const filter = add(tools, 'select');
+    filter.className = 'tool-filter';
+    filter.setAttribute('aria-label', 'Filter TV Guide');
+    filter.add(new Option('All', 'all'));
+    filter.add(new Option('Airing now', 'now'));
+    filter.add(new Option('Upcoming', 'next'));
     const error = add(view, 'p');
     error.setAttribute('role', 'alert');
     const timeline = add(view, 'div');
@@ -66,23 +73,29 @@ export async function guide(view, {tools}) {
         }
     }
 
+    let published;
+    filter.onchange = () => { if (published) render(published); };
     function render(data) {
         const previous = origin;
         const focus = document.activeElement.dataset.airing;
         const left = timeline.scrollLeft;
         const top = timeline.scrollTop;
-        now = data.now;
-        received = Date.now();
-        origin = Math.floor(now / halfHour) * halfHour;
+        const instant = now + (Date.now() - received) / 1000;
+        const channels = data.channels.filter(channel => {
+            const live = channel.airings.some(a => a.start <= instant && instant < a.finish);
+            return filter.value === 'all' || (filter.value === 'now' ? live : !live);
+        });
+        origin = Math.floor(instant / halfHour) * halfHour;
         cells.clear();
         timeline.replaceChildren();
         marker = null;
-        jump.hidden = !data.channels.length;
-        if (!data.channels.length) {
-            add(timeline, 'p', 'No published Airings. The guide will update when a Channel is ready.');
+        jump.onclick = null;
+        jump.hidden = !channels.length;
+        if (!channels.length) {
+            add(timeline, 'p', data.channels.length ? 'No matching Channels.' : 'No published Airings. The guide will update when a Channel is ready.');
             return;
         }
-        const end = Math.max(...data.channels.map(c => c.airings.at(-1).finish));
+        const end = Math.max(...channels.map(c => c.airings.at(-1).finish));
         const board = add(timeline, 'div');
         board.style.setProperty('--span', pixels(end - origin) + 'px');
         const header = add(board, 'header');
@@ -92,7 +105,7 @@ export async function guide(view, {tools}) {
             const label = add(axis, 'span', stamp(at));
             label.style.left = pixels(at - origin) + 'px';
         }
-        for (const channel of data.channels) {
+        for (const channel of channels) {
             const row = add(board, 'div');
             const name = channel.number + ' · ' + channel.name;
             add(row, 'strong', name).title = name;
@@ -122,7 +135,12 @@ export async function guide(view, {tools}) {
         if (!view.isConnected) return;
         try {
             const data = await api('/api/guide');
-            if (!dialog.open) render(data);
+            if (!dialog.open) {
+                published = data;
+                now = data.now;
+                received = Date.now();
+                render(data);
+            }
             error.textContent = '';
         } catch (e) {
             error.textContent = e.message;
