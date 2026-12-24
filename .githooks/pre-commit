@@ -5,4 +5,4 @@ git diff --cached --check
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 git checkout-index --all --prefix="$stage/"
-nix develop -c make -C "$stage" lint-code </dev/null
+nix develop "path:$stage" -c make -C "$stage" lint-code </dev/null

@@ -64,8 +64,16 @@ class Browser:
         self.until(f"innerWidth === {self.width}")
 
     def visit(self, path, text):
+        # Adjacent pages may show the same Episode before hashchange runs.
+        self.js("void (window.previousView = document.querySelector('#content').firstElementChild)")
         self.js(f"location.hash = {json.dumps(path)}")
-        self.until(f"document.querySelector('#content').innerText.includes({json.dumps(text)})")
+        self.until(f"""document.querySelector('#content').firstElementChild !== window.previousView &&
+            document.querySelector('#content').innerText.includes({json.dumps(text)})""")
+        self.js("delete window.previousView")
+
+    def fill(self, name, value):
+        self.until(f"""!!document.querySelector('input[name="{name}"]')""")
+        self.js(f"""document.querySelector('input[name="{name}"]').value = {json.dumps(value)}""")
 
     def content(self):
         return self.js("document.querySelector('#content').innerText")

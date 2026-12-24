@@ -57,6 +57,7 @@ class AdminUI(TransferFixture):
         browser = self.browser(deny_storage=True)
         browser.visit('channels', '101')
         browser.choose('View', 'Table')
+        browser.until("document.querySelector('table')?.innerText.includes('101')")
         browser.visit('channels/102', 'Edit Channel')
         browser.visit('library', 'No matching Episodes')
 
@@ -65,15 +66,22 @@ class AdminUI(TransferFixture):
         browser = self.browser()
         browser.visit('channels', 'Add your first Channel')
         browser.click('Add your first Channel')
-        browser.until("!!document.querySelector('input[name=number]')")
-        browser.js("document.querySelector('input[name=number]').value = 700")
-        browser.js("document.querySelector('input[name=name]').value = 'New station'")
+        browser.fill('number', '700')
+        browser.fill('name', 'New station')
         browser.click('Create Channel')
         browser.until("location.hash === '#channels/700' && document.body.innerText.includes('New station')")
         browser.click('Delete Channel')
         browser.click('Confirm deletion')
         browser.until("location.hash === '#channels/new' && !!document.querySelector('input[name=number]')")
         browser.visit('channels', 'Add your first Channel')
+
+    def test_deleting_selected_channel_opens_survivor(self):
+        browser = self.browser()
+        browser.visit('channels/102', 'Edit Channel')
+        browser.click('Delete Channel')
+        browser.click('Confirm deletion')
+        browser.until("location.hash === '#channels/101' && document.querySelector('#content h2')?.innerText.includes('101')")
+        self.assertNotIn('102 · 102', browser.content())
 
     def test_channel_views(self):
         self.publish()
@@ -105,16 +113,15 @@ class AdminUI(TransferFixture):
                     browser.visit('guide', 'A shared Episode')
                 browser.until("!!document.querySelector('button[data-airing]')")
                 browser.capture('guide')
-                browser.visit('library', 'A shared Episode')
-                browser.capture('library')
-                browser.visit('downloads/history', 'A shared Episode')
-                browser.capture('history')
-                browser.visit('settings/storage', 'Save storage settings')
-                browser.capture('storage')
-                browser.visit('channels/101', 'Edit Channel')
-                browser.capture('editor')
-                browser.visit('dashboard', 'Offline')
-                browser.capture('dashboard')
+                for route, visible, name in [
+                    ('library', 'A shared Episode', 'library'),
+                    ('downloads/history', 'A shared Episode', 'history'),
+                    ('settings/storage', 'Save storage settings', 'storage'),
+                    ('channels/101', 'Edit Channel', 'editor'),
+                    ('dashboard', 'Offline', 'dashboard'),
+                ]:
+                    browser.visit(route, visible)
+                    browser.capture(name)
 
 
 if __name__ == '__main__':
