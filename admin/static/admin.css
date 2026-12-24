@@ -1,11 +1,14 @@
 :root {
     color-scheme: dark;
-    font: 14px/1.5 system-ui, sans-serif;
-    --bg: #14181e;
-    --panel: #1e242d;
-    --line: #343d48;
-    --muted: #a3b0c1;
-    --accent: #50c6e7;
+    --rail: 210px;
+    --top: 60px;
+    scroll-padding-top: 145px;
+    font: 14px/1.45 "Open Sans", Arial, sans-serif;
+    --bg: #202124;
+    --panel: #2b2d31;
+    --line: #44474b;
+    --muted: #b9bdc2;
+    --accent: #5bc0de;
     background: var(--bg);
     color: #edf2f7;
 }
@@ -27,45 +30,93 @@ button:hover { filter: brightness(1.15) }
 button:disabled { opacity: .6; cursor: wait }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .brand { display: flex; gap: 9px; align-items: center; font-size: 21px; letter-spacing: -.6px }
-.brand span { background: var(--accent); color: #09212c; border-radius: 6px; padding: 2px 7px 2px 9px; font-size: 14px }
-#access { width: min(370px, 92vw); margin: auto; padding: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 7px }
+.brand span { border: 3px solid var(--accent); color: white; border-radius: 50%; padding-left: 2px; font-size: 16px; width: 34px; height: 34px; display: grid; place-items: center }
+body.gold { --accent: #ffc230 }
+#access { width: min(370px, 92vw); margin: auto; padding: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 2px }
 #access .brand { margin-bottom: 24px }
 #access h1 { margin-bottom: 8px }
 #access p { margin: 0 0 22px }
 #access input, #access button { display: block; width: 100%; margin: 7px 0 16px }
 #access button { margin: 20px 0 0 }
 [role=alert]:not(:empty) { color: #ff9f95; margin-top: 12px }
-aside { position: sticky; top: 0; height: 100vh; width: 200px; flex: none; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line) }
-aside .brand { margin: 17px 20px 24px }
-nav a { display: flex; align-items: center; padding: 11px 17px; gap: 12px; border-left: 3px solid transparent; color: #c6d0dd; text-decoration: none }
-nav svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round }
-nav a:hover { background: #28323e }
-nav [aria-current] { background: #203948; color: var(--accent); border-color: currentColor }
-#logout { margin: auto 16px 16px }
-main { min-width: 0; flex: 1; padding: 22px 26px }
-@media (max-width: 720px) {
-    body { flex-direction: column }
-    aside { height: auto; width: 100%; z-index: 2; border: 0; border-bottom: 1px solid var(--line) }
-    aside .brand { margin: 10px 14px }
-    #logout { position: absolute; right: 12px; top: 10px; margin: 0; padding: 4px 10px }
-    nav { display: grid; grid-template-columns: repeat(3, 1fr) }
-    nav a { padding: 8px 2px; justify-content: center; font-size: 12px; gap: 4px; border: 0; border-bottom: 2px solid transparent }
-    nav svg { width: 15px; height: 15px }
-    main { padding: 16px 12px }
+.topbar, aside, .toolbar { background: #33373b; color: #eee }
+.topbar {
+    position: fixed; inset: 0 0 auto; height: var(--top); z-index: 6; display: flex;
+    align-items: center; padding-right: 12px; background: #272b30; border-bottom: 1px solid #17191b;
+}
+.topbar a, nav a, .lineup a, #tools a { text-decoration: none; color: inherit }
+.topbar > :is(button, a:not(.home)), #tools :is(button, a, label) {
+    display: flex; align-items: center; justify-content: center; background: transparent; color: inherit;
+    border: 0; padding: 0; height: 100%; width: 44px; font-size: 20px; font-weight: normal;
+}
+.topbar > :is(button, a):hover, #tools :is(button, a, label):hover, #tools .filtered,
+#tools label:focus-within, .search:focus-within { color: var(--accent) }
+.home { width: var(--rail); padding-left: 22px }
+.topbar #menu { display: none }
+.search { display: flex; align-items: center; gap: 10px; margin-right: auto; padding-left: 19px; color: #ccc; min-width: 0 }
+.search input { background: none; border: 0; color: white; font-size: 16px; width: min(350px, 35vw); padding: 8px 0; min-width: 0 }
+.search input::placeholder { color: #aaa }
+.topbar svg, nav svg, #tools svg {
+    width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
+    stroke-width: 2; stroke-linejoin: round; stroke-linecap: round;
+}
+aside {
+    position: fixed; inset: var(--top) auto 0 0; z-index: 5; width: var(--rail);
+    display: flex; flex-direction: column; overflow: auto;
+}
+nav a { display: flex; align-items: center; padding: 12px 21px; gap: 13px; border-left: 3px solid transparent; font-size: 16px }
+nav a:hover, nav [aria-current] { background: #25282b; color: var(--accent) }
+nav [aria-current] { border-color: currentColor }
+.subnav a { font-size: 14px; padding: 9px 10px 9px 56px; color: #c8cace }
+.subnav [aria-current] { border-color: transparent; color: var(--accent); background: transparent }
+#logout { margin: auto 16px 16px; flex: none; color: #eee; border-color: #666 }
+main { min-width: 0; flex: 1; margin-left: var(--rail); padding: var(--top) 20px 48px }
+.toolbar {
+    position: sticky; top: var(--top); z-index: 4; display: flex; align-items: center;
+    margin: 0 -20px; padding: 0 12px; height: 72px; background: #3a3f44; box-shadow: 0 2px 5px #0004;
+}
+.toolbar h1 { margin: 0 8px; font-weight: 400; white-space: nowrap }
+.toolbar:has(#tools:not(:empty)) h1 { position: absolute; clip-path: inset(100%) }
+#tools { display: flex; flex: 1; height: 100%; overflow: auto }
+#tools :is(button, a, label) {
+    position: relative; flex: none; flex-direction: column; width: auto; min-width: 66px;
+    padding: 0 10px; font-size: 12px; gap: 5px; cursor: pointer;
+}
+#tools span, #tools svg { font-size: 26px; width: 22px; height: 22px; line-height: 20px }
+#tools label select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
+#tools .spacer { flex: 1 }
+#tools :focus-visible { outline-offset: -3px }
+#application { font-size: 13px; margin: 12px 0 }
+#application:empty { min-height: 20px }
+#application button { margin-left: 8px }
+#shortcuts { background: var(--panel); color: inherit; border: 1px solid var(--line); padding: 22px }
+#shortcuts::backdrop { background: #0009 }
+@media (max-width: 760px) {
+    :root { --top: 52px; --rail: 0px }
+    .topbar { padding: 0 }
+    .topbar #menu { display: flex }
+    .topbar > :is(button, a:not(.home)) { width: 34px }
+    .home { width: auto; padding: 0 }
+    .home .brand { gap: 0; font-size: 0 }
+    .search { padding-left: 10px; gap: 5px }
+    .search input { font-size: 14px }
+    aside { display: none; width: 210px; box-shadow: 5px 5px 18px #0006 }
+    .menu-open aside { display: flex }
+    main { padding-inline: 12px }
+    .toolbar { height: 62px; margin: 0 -12px; padding: 0 3px }
+    #tools :is(button, a, label) { min-width: 52px; padding: 0 5px; font-size: 11px }
 }
 
-.wizard { max-width: 690px; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: clamp(14px, 3vw, 24px); overflow-wrap: anywhere }
+.wizard { max-width: 690px; border: 1px solid var(--line); background: var(--panel); border-radius: 2px; padding: clamp(14px, 3vw, 24px); overflow-wrap: anywhere }
 .wizard.setup-channels { max-width: none }
 .wizard h2 { font-size: 18px; margin: 4px 0 12px }
-.wizard small, .wizard a, #setup-link { color: var(--accent) }
-#setup-link { float: right; padding: 4px 0 }
-#setup-link[aria-current] { display: none }
+.wizard small, .wizard a { color: var(--accent) }
 .wizard strong { color: #edf2f7 }
 .wizard input { display: block; width: 100%; margin-top: 5px }
 .wizard .presets, .wizard .actions, .wizard .feeds div { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 16px }
 .wizard .feeds label { flex: 1; min-width: 130px }
 .wizard .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 14px; margin-top: 20px }
-.wizard [aria-pressed=true] { color: var(--accent); border-color: currentColor; background: #203948 }
+.wizard [aria-pressed=true] { color: var(--accent); border-color: currentColor; background: color-mix(in srgb, var(--accent) 14%, var(--bg)) }
 .wizard [role=status] { color: #f2ca79 }
 .wizard .actions:empty { display: none }
 
@@ -86,7 +137,6 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
     .dashboard article { grid-template-columns: 1fr auto; gap: 4px 10px }
     .dashboard article > :last-child { grid-column: 1 / -1 }
 }
-.downloads > div:first-child { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px }
 .downloads article { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; padding: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
 .downloads .controls { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1 }
 .downloads article button { justify-self: end; align-self: center; padding: 4px 10px }
@@ -99,16 +149,15 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
     .downloads article > div:first-child { grid-column: 1 / -1 }
     .downloads button { padding: 6px; font-size: 13px }
 }
-#application { font-size: 13px; margin: -10px 0 16px }
 #application[data-state=failed] { color: #ff9f95 }
 #application[data-state=pending], #application[data-state=saved] { color: var(--accent) }
 
 .channel-split { display: grid; grid-template-columns: minmax(210px, 28%) minmax(0, 1fr); gap: 16px; align-items: start; overflow-wrap: anywhere }
-.channel-split > section { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); min-width: 0 }
+.channel-split > section { border: 1px solid var(--line); border-radius: 2px; background: var(--panel); min-width: 0 }
 .channel-split .add { margin: 12px; width: calc(100% - 24px) }
 .channel-split .choices { max-height: 64vh; overflow: auto }
 .choices button { width: 100%; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; padding: 12px; border-radius: 0; border-top: 1px solid var(--line); background: transparent; color: inherit }
-.choices button:hover, .choices [aria-pressed=true] { background: #203948 }
+.choices button:hover, .choices [aria-pressed=true] { background: color-mix(in srgb, var(--accent) 14%, var(--bg)) }
 .choices [aria-pressed=true] { box-shadow: inset 3px 0 var(--accent) }
 .choices small { color: var(--muted); font-weight: 400 }
 .choices [data-state=on-air] { color: #80d9b6 }
@@ -161,24 +210,22 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 .branding .channel-actions { justify-content: flex-start }
 .branding .channel-mark { width: 64px; height: 64px }
 
-.tv-guide > div:first-child { display: flex; align-items: center; gap: 16px; margin-bottom: 12px }
-.tv-guide > div:first-child button { padding: 4px 12px }
 .tv-guide [role=alert]:empty { display: none }
-.timeline { --label: clamp(100px, 18vw, 190px); overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: 6px; isolation: isolate }
+.timeline { --label: clamp(100px, 18vw, 190px); overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: 2px; isolation: isolate }
 .timeline > p { margin: 14px }
 .timeline > div { position: relative; width: calc(var(--label) + var(--span)) }
 .timeline > div > :is(header, div) { display: flex; height: 68px }
-.timeline > div > header { position: sticky; top: 0; z-index: 2; height: 38px; background: #293340; color: var(--muted); font-size: 12px }
-.timeline strong { position: sticky; left: 0; z-index: 1; width: var(--label); padding: 8px; background: #293340; border: 1px solid var(--bg); overflow: hidden; overflow-wrap: anywhere }
+.timeline > div > header { position: sticky; top: 0; z-index: 2; height: 38px; background: #3a3f44; color: var(--muted); font-size: 12px }
+.timeline strong { position: sticky; left: 0; z-index: 1; width: var(--label); padding: 8px; background: #3a3f44; border: 1px solid var(--bg); overflow: hidden; overflow-wrap: anywhere }
 .timeline :is(header, div) > strong + div { position: relative; flex: 1; overflow: hidden }
 .timeline span { position: absolute; white-space: nowrap; border-left: 1px solid var(--line); padding: 9px }
 .timeline button { position: absolute; height: 100%; border: 1px solid var(--bg); padding: 0; background: var(--panel); text-align: left; color: inherit; overflow: hidden }
-.timeline button[aria-current] { background: #203948; color: var(--accent) }
+.timeline button[aria-current] { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); color: var(--accent) }
 .timeline button:is(:hover, :focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px }
 .timeline button > * { display: block; margin: 0 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .timeline small { color: var(--muted); font-weight: normal }
 .timeline i { position: absolute; margin-left: var(--label); top: 38px; bottom: 0; width: 2px; background: #ff927a; pointer-events: none }
-.tv-guide dialog { width: min(480px, 94vw); border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; overflow-wrap: anywhere }
+.tv-guide dialog { width: min(480px, 94vw); border: 1px solid var(--line); border-radius: 2px; background: var(--panel); color: inherit; overflow-wrap: anywhere }
 .tv-guide dialog::backdrop { background: #080e16b8 }
 .tv-guide dialog button { float: right }
 .tv-guide dialog h2 { font-size: 18px; clear: both }
@@ -202,3 +249,42 @@ main { min-width: 0; flex: 1; padding: 22px 26px }
 .catalogue details select { flex-grow: 0; flex-basis: 240px }
 .catalogue ol { margin: 8px 0 0; padding: 0 0 12px; list-style: none; color: var(--muted); max-height: 220px; overflow: auto }
 .catalogue footer { margin-top: 12px }
+
+.lineup { overflow-wrap: anywhere }
+.lineup [data-state] { display: block; background: #62666b; color: white; text-align: center; font-size: 12px; font-weight: bold; line-height: 19px }
+.lineup [data-state=on-air] { background: #19864b }
+.lineup [data-state=failed] { background: #c43b36 }
+.lineup [data-state=preparing] { background: #a7640b }
+.lineup small { display: block; color: var(--muted); font-size: 13px }
+.lineup a:hover { color: var(--accent) }
+.lineup > a:only-child:not(:has(.poster)) { color: var(--accent) }
+.posters { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px }
+.posters > a { min-width: 0; background: var(--panel); box-shadow: 0 2px 6px #0005; text-align: center }
+.posters > a:hover { outline: 2px solid var(--accent) }
+.posters > a > div:last-child { padding: 7px }
+.posters strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400 }
+.poster {
+    aspect-ratio: 2/3; position: relative; display: grid; place-items: center; container-type: inline-size;
+    background: linear-gradient(145deg, hsl(var(--hue) 46% 44%), hsl(calc(var(--hue) + 38) 45% 15%));
+}
+.poster::before { content: ""; position: absolute; inset: 0; background: linear-gradient(155deg, #fff1 28%, transparent 28% 68%, #0001 68%) }
+.poster .channel-mark { background: transparent; color: white; width: 82%; height: 70%; font: bold 34cqw Arial, sans-serif; text-shadow: 0 2px 7px #0005; z-index: 1 }
+.poster b { position: absolute; left: 0; top: 0; padding: 3px 8px; font-size: 12px; background: #000a; color: white }
+.lineup.table { overflow-x: auto }
+.lineup table { border-collapse: collapse; width: 100%; white-space: nowrap; text-align: left }
+.lineup :is(td, th) { padding: 9px; border-bottom: 1px solid var(--line) }
+.lineup td a { display: flex; align-items: center; gap: 12px; color: var(--accent) }
+.lineup td [data-state] { width: fit-content; padding: 2px 7px; border-radius: 3px }
+.lineup tbody tr:hover, .lineup.overview a:hover { background: var(--panel) }
+.lineup.overview a { display: flex; gap: 20px; padding: 14px 0; align-items: center; border-bottom: 1px solid var(--line) }
+.lineup.overview a > :first-child { flex: 0 0 clamp(82px, 12vw, 110px) }
+.lineup.overview strong { color: var(--accent); font-size: 20px; font-weight: normal }
+.lineup.overview small { margin-top: 8px }
+@media (max-width: 760px) {
+    .posters { grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: 12px }
+    .lineup.overview a { gap: 10px }
+}
+.channel-split.new-channel { display: block; max-width: 690px }
+#tools [aria-pressed=true] { color: var(--accent) }
+#tools small { font-size: inherit }
+#tools strong { align-self: center; margin-left: 14px; font-weight: 400 }

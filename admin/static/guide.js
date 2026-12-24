@@ -39,11 +39,12 @@ function details(dialog, channel, airing) {
     dialog.showModal();
 }
 
-export async function guide(view) {
+export async function guide(view, {tools}) {
     view.className = 'tv-guide';
-    const toolbar = add(view, 'div');
-    const current = add(toolbar, 'strong');
-    const jump = add(toolbar, 'button', 'Now');
+    const jump = add(tools, 'button');
+    add(jump, 'span', '◷');
+    jump.append('Now');
+    const current = add(tools, 'strong');
     const error = add(view, 'p');
     error.setAttribute('role', 'alert');
     const timeline = add(view, 'div');

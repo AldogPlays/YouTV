@@ -5,7 +5,7 @@ import {api} from './api.js';
 import {sources} from "./sources.js";
 
 const endpoint = '/api/channels';
-const states = {empty: 'Empty', preparing: 'Preparing', 'on-air': 'On air', disabled: 'Disabled', failed: 'Failed'};
+export const states = {empty: 'Empty', preparing: 'Preparing', 'on-air': 'On air', disabled: 'Disabled', failed: 'Failed'};
 
 function identity(element, channel) {
     const title = document.createElement('strong');
@@ -16,9 +16,10 @@ function identity(element, channel) {
 
 const sections = [branding, programming, sources, deletion];
 
-export async function channels(view) {
+export async function channels(view, target) {
     let lineup = await api(endpoint);
-    let selected = Number(sessionStorage.getItem('channel'));
+    if (!view.isConnected) return;
+    let selected = Number(target) || Number(sessionStorage.getItem('channel'));
     view.className = 'channel-split';
     view.innerHTML = `<section aria-label="Channel selector"><button class="add">+ Add Channel</button>
         <div class="choices"></div></section><section aria-label="Channel inspector"></section>`;
@@ -35,6 +36,10 @@ export async function channels(view) {
             const result = await api(endpoint, body);
             if (!container.isConnected) return;
             lineup = result;
+            if (target === 'new') {
+                location.replace('#channels/' + body.number);
+                return;
+            }
             select(body.number, 'Channel saved.');
         } catch (e) {
             error.textContent = e.message;
@@ -62,7 +67,10 @@ export async function channels(view) {
         }
         const cancel = form.querySelector('.secondary');
         cancel.hidden = !lineup.length;
-        cancel.onclick = () => select(selected);
+        cancel.onclick = () => {
+            if (target === 'new') location.hash = 'channels';
+            else select(selected);
+        };
         form.onsubmit = event => {
             event.preventDefault();
             save({action: channel ? 'rename' : 'create', number: number.valueAsNumber, name: name.value}, form);
@@ -75,6 +83,9 @@ export async function channels(view) {
         add.hidden = !channel;
         if (!channel) return edit();
         selected = channel.number;
+        if (Number(target)) {
+            history.replaceState(null, '', '#channels/' + selected);
+        }
         sessionStorage.setItem('channel', selected);
         for (const item of lineup) {
             const button = document.createElement('button');
@@ -123,6 +134,16 @@ export async function channels(view) {
         });
     }
 
+    if (target === 'new') {
+        view.firstElementChild.hidden = true;
+        view.classList.add('new-channel');
+        edit();
+        return;
+    }
+    if (Number(target) && !lineup.some(item => item.number === selected)) {
+        view.textContent = 'Channel no longer exists.';
+        return;
+    }
     select(selected);
     async function refresh() {
         if (!view.isConnected) return;

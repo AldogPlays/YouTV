@@ -65,8 +65,7 @@ function render(health, channels, population, disk, jobs) {
     if (!channels.length) fragment.append(link('Add your first Channel', 'channels'));
     const counts = new Map(population.channels.map(c => [c.number, c.playable]));
     for (const {number, name, state, cause} of channels) {
-        const channel = link(number + ' · ' + name, 'channels');
-        channel.onclick = () => sessionStorage.setItem('channel', number);
+        const channel = link(number + ' · ' + name, 'channels/' + number);
         const live = health.broadcaster === 'healthy';
         const status = state === 'on-air' ? (live ? 'On air' : 'Published') : label(state);
         const detail = node('div', (counts.get(number) ?? 0) + ' playable');

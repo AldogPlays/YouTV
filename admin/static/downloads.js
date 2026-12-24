@@ -80,23 +80,21 @@ function jobRow(job, update) {
     return row;
 }
 
-export async function downloads(view) {
-    const tabs = element('div');
+export async function downloads(view, {target: selected = 'queue', tools}) {
+
     const list = element('div');
     const error = element('div');
     error.setAttribute('role', 'alert');
     view.className = 'downloads';
     const sources = element('section');
     const pools = element('section');
-    view.append(tabs, error, list, pools, sources);
-    let selected = 'queue';
+    view.append(error, list, pools, sources);
     let data;
     const buttons = {};
     function render() {
         for (const [key, button] of Object.entries(buttons)) {
-            button.className = key === selected ? '' : 'secondary';
             button.setAttribute('aria-pressed', key === selected);
-            button.textContent = button.dataset.title + ' (' + data[key].length + ')';
+            button.lastElementChild.textContent = button.dataset.title + ' (' + data[key].length + ')';
         }
         const {channels, target_hours} = data.population;
         pools.replaceChildren(element('h2', 'Unique programming hours'),
@@ -114,14 +112,15 @@ export async function downloads(view) {
     }
     for (const title of ['Queue', 'History', 'Failures']) {
         const key = title.toLowerCase();
-        const button = element('button', title);
+        const button = element('button');
+        const icons = {queue: '↓', history: '↶', failures: '⚠'};
+        button.append(element('span', icons[key]), element('small', title));
         button.dataset.title = title;
         button.onclick = () => {
-            selected = key;
-            if (data) render();
+            location.hash = 'downloads/' + key;
         };
         buttons[key] = button;
-        tabs.append(button);
+        tools.append(button);
     }
     let generation = 0;
     let timer;

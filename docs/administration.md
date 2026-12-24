@@ -19,3 +19,11 @@ Open `https://HOST:8410/` and create the single administrator with a unique pass
 Public downloads work signed out. To authorize restricted downloads, use Setup or Settings → YouTube. Export cookies for youtube.com only from a signed-in browser as a Netscape cookies.txt file (up to 256 KiB). Treat this file like a password. Verify the administrator certificate before uploading it.
 
 YouTV checks access to the account’s private Watch Later playlist. A failed upload leaves any existing session unchanged. Use **Test connection** to check it again, **Replace cookies.txt** to reconnect, or **Disconnect** to remove the saved session. In-progress transfers can finish with their existing credentials. Disconnecting does not revoke the session at YouTube. Keep the private directory out of configuration backups and broadcaster mounts.
+
+## Browsing Channels
+
+Open **Channels** to browse the lineup. Use **View** to switch between Posters, Table and Overview. YouTV remembers the view in this browser. **Sort** orders Channels by number, name or playable Episode count. **Filter** narrows the list by readiness. **Refresh** reloads the saved lineup without requesting new downloads.
+
+Press **/** to search by Channel name or number from any page. Select a Channel to manage its branding, programming and Sources. **All Channels** returns to the list. Use **Add New** to create a Channel or **Channel Editor** to switch between Channels while editing.
+
+On smaller screens, use the menu at the top left to reach the other pages. Downloads and Settings expand to show their sections. The two-tone circle in the top bar switches between blue and gold accents.
