@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 from tests.test_downloads import SimulatedTransfer
 from tempfile import TemporaryDirectory
-import unittest
+from tests.fixtures import MediaTestCase
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
@@ -46,7 +46,7 @@ class PlaybackFixture:
         return [row["number"] for row in json.loads((self.feed / "lineup.json").read_text())["channels"]]
 
 
-class IndependentChannels(PlaybackFixture, unittest.TestCase):
+class IndependentChannels(PlaybackFixture, MediaTestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-import unittest
+from tests.fixtures import MediaTestCase
 
 import configuration
 import library
@@ -13,7 +13,7 @@ import timeline
 import youtv
 
 
-class ConfigurationTests(unittest.TestCase):
+class ConfigurationTests(MediaTestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

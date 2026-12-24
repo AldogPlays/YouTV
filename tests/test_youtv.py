@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
+from tests.fixtures import MediaTestCase
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
@@ -17,7 +17,7 @@ import timeline
 import youtv
 
 
-class PlaybackTests(unittest.TestCase):
+class PlaybackTests(MediaTestCase):
     now = datetime(2026, 12, 22, tzinfo=UTC)
     videos = {
         key: dict(title="Film & " + key, path=f"/media/{key}.mp4",
@@ -133,7 +133,7 @@ class PlaybackTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT count(*) FROM airings").fetchone()[0], len(rows))
 
 
-class LibraryTests(unittest.TestCase):
+class LibraryTests(MediaTestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -6,13 +6,13 @@ import os
 from pathlib import Path
 import ssl
 from tempfile import TemporaryDirectory
-import unittest
+from tests.fixtures import MediaTestCase
 from unittest.mock import patch
 
 import admin
 
 
-class AdminServer(unittest.TestCase):
+class AdminServer(MediaTestCase):
     password = {"password": "long and unique password"}
 
     def setUp(self):
