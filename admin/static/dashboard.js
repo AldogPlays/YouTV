@@ -1,3 +1,4 @@
+import {readiness} from './readiness.js';
 import {size} from "./size.js";
 import {notifications} from "./notifications.js";
 import {api} from './api.js';
@@ -64,13 +65,12 @@ function render(health, channels, population, disk, jobs) {
     fragment.append(overview(health, disk), heading('Channels', 'channels', 'Manage Channels'));
     if (!channels.length) fragment.append(link('Add your first Channel', 'channels/new'));
     const counts = new Map(population.channels.map(c => [c.number, c.playable]));
-    for (const {number, name, state, cause} of channels) {
-        const channel = link(number + ' · ' + name, 'channels/' + number);
-        const live = health.broadcaster === 'healthy';
-        const status = state === 'on-air' ? (live ? 'On air' : 'Published') : label(state);
-        const detail = node('div', (counts.get(number) ?? 0) + ' playable');
-        detail.append(node('small', cause));
-        fragment.append(row(channel, node('b', status, state === 'failed'), detail));
+    for (const item of channels) {
+        const channel = link(item.number + ' · ' + item.name, 'channels/' + item.number);
+        const status = readiness(item, health.broadcaster);
+        const detail = node('div', (counts.get(item.number) ?? 0) + ' playable');
+        detail.append(node('small', status.cause));
+        fragment.append(row(channel, node('b', status.label, status.failed), detail));
     }
 
     fragment.append(heading('Recent transfers', 'downloads', 'Manage downloads'));

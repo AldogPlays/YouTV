@@ -1,4 +1,5 @@
-import {preference} from './ui-preferences.js';
+import {readiness} from './readiness.js';
+import {channelSelection} from './channel-selection.js';
 import {branding, mark} from "./branding.js";
 import {programming} from './programming.js';
 import {deletion} from './deletion.js';
@@ -6,7 +7,6 @@ import {api} from './api.js';
 import {sources} from "./sources.js";
 
 const endpoint = '/api/channels';
-export const states = {empty: 'Empty', preparing: 'Preparing', 'on-air': 'Published', disabled: 'Disabled', failed: 'Failed'};
 
 function identity(element, channel) {
     const title = document.createElement('strong');
@@ -15,13 +15,13 @@ function identity(element, channel) {
 }
 
 
-const sections = [branding, programming, sources, deletion];
+const channelProgramming = (panel, channel, reload) => programming(panel, {channel, reload});
+const sections = [branding, channelProgramming, sources, deletion];
 
-export async function channels(view, target, onAvailability) {
+export async function channels(view, {selection = channelSelection(), onAvailability}) {
     let lineup = await api(endpoint);
     if (!view.isConnected) return;
-    const direct = typeof target === 'number';
-    let selected = direct ? target : Number(preference('channel'));
+    const initial = selection.open(lineup);
     view.className = 'channel-split';
     view.innerHTML = `<section aria-label="Channel selector">
         <select aria-label="Switch Channel"></select><button class="add">+ Add Channel</button>
@@ -29,7 +29,7 @@ export async function channels(view, target, onAvailability) {
     const choices = view.querySelector('.choices');
     const detail = view.lastElementChild;
     const switcher = view.querySelector('select');
-    switcher.onchange = () => select(Number(switcher.value));
+    switcher.onchange = () => select(selection.choose(lineup, Number(switcher.value)));
     const add = view.querySelector('.add');
     add.onclick = () => edit();
 
@@ -41,11 +41,8 @@ export async function channels(view, target, onAvailability) {
             const result = await api(endpoint, body);
             if (!container.isConnected) return;
             lineup = result;
-            if (target === 'new') {
-                location.replace('#channels/' + body.number);
-                return;
-            }
-            select(body.number, 'Channel saved.');
+            const channel = selection.saved(lineup, body.number);
+            if (channel) select(channel, 'Channel saved.');
         } catch (e) {
             error.textContent = e.message;
             buttons.forEach(button => button.disabled = false);
@@ -74,8 +71,8 @@ export async function channels(view, target, onAvailability) {
         const cancel = form.querySelector('.secondary');
         cancel.hidden = !lineup.length;
         cancel.onclick = () => {
-            if (target === 'new') location.hash = 'channels';
-            else select(selected);
+            const previous = selection.cancel(lineup);
+            if (previous) select(previous);
         };
         form.onsubmit = event => {
             event.preventDefault();
@@ -83,30 +80,24 @@ export async function channels(view, target, onAvailability) {
         };
     }
 
-    function select(number, message = '') {
-        const channel = lineup.find(item => item.number === number) || lineup[0];
+    function select(channel, message = '') {
         choices.replaceChildren();
         view.firstElementChild.hidden = !channel;
         view.classList.toggle('new-channel', !channel);
         switcher.replaceChildren();
         if (!channel) {
             onAvailability?.([]);
-            if (direct) location.replace('#channels/new');
-            else edit();
+            edit();
             return;
         }
-        selected = channel.number;
-        if (direct) {
-            history.replaceState(null, '', '#channels/' + selected);
-        }
-        preference('channel', selected);
+
         for (const item of lineup) {
             switcher.add(new Option(item.number + ' · ' + item.name, item.number, false, item === channel));
             const button = document.createElement('button');
             button.setAttribute('aria-pressed', item === channel);
             identity(button, item);
             button.append(document.createElement('small'));
-            button.onclick = () => select(item.number);
+            button.onclick = () => select(selection.choose(lineup, item.number));
             choices.append(button);
         }
         detail.innerHTML = `<header><h2></h2><div class="channel-actions">
@@ -118,15 +109,15 @@ export async function channels(view, target, onAvailability) {
         const header = detail.querySelector('header');
         const [rename, toggle] = header.querySelectorAll('button');
         rename.onclick = () => edit(channel);
-        toggle.onclick = () => save({number: selected, action: channel.enabled === false ? 'enable' : 'disable'}, header);
+        toggle.onclick = () => save({number: channel.number, action: channel.enabled === false ? 'enable' : 'disable'}, header);
         updateStatus(lineup);
         async function reload() {
             const result = await api(endpoint);
             if (!header.isConnected) return;
             lineup = result;
-            select(selected);
+            select(selection.choose(lineup));
         }
-        for (const render of channel.sources.length ? sections : [sources, branding, programming, deletion]) {
+        for (const render of channel.sources.length ? sections : [sources, branding, channelProgramming, deletion]) {
             const section = document.createElement('section');
             detail.append(section);
             render(section, channel, reload);
@@ -137,29 +128,21 @@ export async function channels(view, target, onAvailability) {
         onAvailability?.(rows);
         const byNumber = new Map(rows.map(row => [row.number, row]));
         lineup.forEach((channel, index) => {
-            const status = byNumber.get(channel.number) || channel;
+            const row = byNumber.get(channel.number) || channel;
+            const status = readiness(row);
             const count = channel.sources.length;
             const label = choices.children[index].querySelector('small');
-            label.textContent = states[status.state] + ' · ' + count + (count === 1 ? ' Source' : ' Sources');
-            label.dataset.state = status.state;
+            label.textContent = status.label + ' · ' + count + (count === 1 ? ' Source' : ' Sources');
+            label.dataset.state = row.state;
             const summary = detail.querySelector('.readiness');
-            if (summary && channel.number === selected) {
-                summary.textContent = status.cause + (status.playable ? ' · ' + status.playable + ' playable' : '');
+            if (summary && channel.number === selection.number) {
+                summary.textContent = status.summary;
             }
         });
     }
 
-    if (target === 'new') {
-        view.firstElementChild.hidden = true;
-        view.classList.add('new-channel');
-        edit();
-        return;
-    }
-    if (direct && !lineup.some(item => item.number === selected)) {
-        view.textContent = 'Channel no longer exists.';
-        return;
-    }
-    select(selected);
+    select(initial);
+    if (selection.section === 'new') return;
     async function refresh() {
         if (!view.isConnected) return;
         try {

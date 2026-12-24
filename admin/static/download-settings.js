@@ -1,14 +1,6 @@
 import {api} from './api.js';
 
-export function shareTransfers(panel, changes) {
-    const detail = {};
-    for (const key of ['concurrency', 'bandwidth_mib']) {
-        if (key in changes) detail[key] = changes[key];
-    }
-    if (Object.keys(detail).length) panel.dispatchEvent(new CustomEvent('transferschange', {bubbles: true, detail}));
-}
-
-export async function downloadSettings(panel, settings) {
+export async function downloadSettings(panel, bind) {
     const path = '/api/download-settings';
     panel.innerHTML = `<form hidden>
         <div class="fields">
@@ -38,36 +30,23 @@ export async function downloadSettings(panel, settings) {
     const status = panel.querySelector('[role=status]');
     const error = panel.querySelector('[role=alert]');
     const button = form.querySelector('button');
-    let values;
+    let save;
     try {
-        values = await api(path);
-        for (const [key, value] of Object.entries(values)) form.elements[key].value = value;
+        save = bind(form, path, await api(path));
         form.hidden = false;
     } catch (err) {
         error.textContent = err.message;
         return;
     }
-    settings.addEventListener('transferschange', event => {
-        if (event.target === panel) return;
-        for (const [key, value] of Object.entries(event.detail)) {
-            values[key] = form.elements[key].value = value;
-        }
-    });
     form.oninput = () => { status.textContent = ''; };
     form.onsubmit = async event => {
         event.preventDefault();
-        const body = Object.fromEntries(new FormData(form));
-        for (const key of ['concurrency', 'bandwidth_mib', 'quality', 'scan_hours', 'target_hours']) body[key] = Number(body[key]);
-        body.auto_retry = body.auto_retry === 'true';
         button.disabled = true;
         error.textContent = '';
         status.textContent = 'Saving…';
         try {
-            const changes = Object.fromEntries(Object.entries(body).filter(([k, v]) => values[k] !== v));
-            await api(path, changes);
-            Object.assign(values, changes);
-            shareTransfers(panel, changes);
-            status.textContent = 'Download settings saved. Changes apply on the next scheduler cycle.';
+            status.textContent = await save()
+                ? 'Download settings saved. Changes apply on the next scheduler cycle.' : 'No changes.';
         } catch (err) {
             error.textContent = err.message;
             status.textContent = '';

@@ -1,9 +1,7 @@
 import {preference} from './ui-preferences.js';
 import {api} from './api.js';
 import {mark} from './branding.js';
-import {channels, states} from './channels.js';
-
-export const channelLinks = [['new', 'Add Channel'], ['editor', 'Channel Editor']];
+import {readiness, states} from './readiness.js';
 
 const sorts = {
     Number: (a, b) => a.number - b.number,
@@ -24,9 +22,10 @@ function channelLink(channel) {
 }
 
 function badge(channel) {
-    const status = node('span', states[channel.state]);
+    const {label, cause} = readiness(channel);
+    const status = node('span', label);
     status.dataset.state = channel.state;
-    status.title = channel.cause;
+    status.title = cause;
     return status;
 }
 
@@ -43,7 +42,7 @@ function programme(channel, guide) {
     info.className = 'programme';
     const published = guide?.channels.get(channel.number);
     // Never relabel a published Airing as a renamed or replacement Channel.
-    if (!published || published.name !== channel.name || channel.state !== 'on-air') {
+    if (!published || published.name !== channel.name || !readiness(channel).published) {
         info.textContent = '—';
         return info;
     }
@@ -69,7 +68,7 @@ function card(channel, overview, guide) {
             count + (count === 1 ? ' Source' : ' Sources'), summary].join(' · ')));
         if (channel.description) caption.append(node('p', channel.description));
         caption.append(node('p', channel.cause));
-        if (channel.state === 'on-air') caption.append(programme(channel, guide));
+        if (readiness(channel).published) caption.append(programme(channel, guide));
     } else {
         caption.append(node('small', summary));
     }
@@ -110,8 +109,7 @@ function choice(controls, label, options, initial) {
     return select;
 }
 
-export async function lineup(view, {target, tools, search}) {
-    if (target !== undefined) return channels(view, target);
+export async function lineup(view, {tools, search}) {
     tools.innerHTML = `<button aria-label="Refresh Channels" title="Refresh Channels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button>
         <a class="primary" href="#channels/new">+ Add Channel</a>`;
     const refresh = tools.querySelector('button');

@@ -5,7 +5,9 @@ import {downloads, downloadLinks} from './downloads.js';
 import {setup} from './setup.js';
 import {dashboard} from './dashboard.js';
 import {guide} from './guide.js';
-import {lineup, channelLinks} from './lineup.js';
+import {lineup} from './lineup.js';
+import {channelLinks, channelSelection} from './channel-selection.js';
+import {channels} from './channels.js';
 import {settings, settingsLinks} from './settings.js';
 
 const pages = {dashboard, setup, channels: lineup, guide, library, downloads, settings};
@@ -60,12 +62,13 @@ function navigation() {
 }
 
 async function render() {
-    const [route, child] = location.hash.slice(1).split('/');
+    const [route, ...parts] = location.hash.slice(1).split('/');
     const key = !route ? 'setup' : Object.hasOwn(pages, route) ? route : 'dashboard';
     const links = children[key] || [];
-    const selected = links.find(([id]) => id === child);
-    const target = key === 'channels' && child && !selected
-        ? (/^[1-9][0-9]*$/.test(child) ? Number(child) : NaN) : selected?.[0];
+    const child = key === 'channels' ? parts.join('/') : parts[0];
+    const selection = key === 'channels' && child ? channelSelection(child) : null;
+    const section = selection?.section ?? child;
+    const selected = links.find(([id]) => id === section);
     const current = document.querySelector('nav a[href="#' + key + '"]');
     document.querySelector('nav .subnav')?.remove();
     document.querySelector('nav [aria-current]')?.removeAttribute('aria-current');
@@ -77,7 +80,7 @@ async function render() {
             const link = document.createElement('a');
             link.href = '#' + key + '/' + id;
             link.textContent = title;
-            if (id === child || (key === 'downloads' && !selected && id === 'queue')) {
+            if (id === section || (key === 'downloads' && !selected && id === 'queue')) {
                 link.setAttribute('aria-current', 'page');
             }
             group.append(link);
@@ -85,7 +88,7 @@ async function render() {
         current.after(group);
     }
     toggleMenu(false);
-    const title = typeof target === 'number' ? 'Channel Editor' : selected?.[1] || current.textContent;
+    const title = selected?.[1] || current.textContent;
     document.querySelector('h1').textContent = title;
     document.title = title + ' · YouTV';
     const tools = document.createElement('div');
@@ -96,10 +99,12 @@ async function render() {
     if (key !== 'channels') search.value = '';
     window.scrollTo(0, 0);
     try {
-        if (key === 'channels' && target !== undefined) {
+        if (selection) {
             tools.innerHTML = '<a href="#channels"><span>←</span>All Channels</a>';
+            await channels(view, {selection});
+        } else {
+            await pages[key](view, {target: selected?.[0], tools, search});
         }
-        await pages[key](view, {target, tools, search});
     } catch (error) {
         view.textContent = error.message;
     }

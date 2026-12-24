@@ -1,3 +1,4 @@
+import {setupProgress} from './readiness.js';
 import {channels} from './channels.js';
 import {youtube} from "./youtube.js";
 import {api} from './api.js';
@@ -61,7 +62,7 @@ export async function setup(view) {
             const next = action('Continue to Jellyfin', 'jellyfin');
             const show = progress(stage, state.availability, next);
             const editor = stage.querySelector('div');
-            channels(editor, undefined, show).catch(error => {
+            channels(editor, {onAvailability: show}).catch(error => {
                 editor.textContent = error.message;
             });
         } else {
@@ -144,11 +145,9 @@ function progress(stage, rows, next) {
     message.setAttribute('role', 'status');
     stage.querySelector('h2').after(message);
     function show(rows) {
-        const ready = rows.find(row => row.state === 'on-air');
-        message.textContent = ready
-            ? ready.name + ' has a published guide. Check broadcaster health on the Dashboard before tuning in.'
-            : next ? '' : rows[0]?.cause || 'Waiting for your first Channel.';
-        if (next) next.disabled = !ready;
+        const {published, message: text} = setupProgress(rows);
+        message.textContent = next && !published ? '' : text;
+        if (next) next.disabled = !published;
     }
     async function refresh() {
         if (!stage.isConnected) return;

@@ -49,13 +49,39 @@ class AdminUI(TransferFixture):
         self.assertIn('Published', browser.content())
         self.assertNotIn('On air', browser.content())
 
+    def test_only_dashboard_can_confirm_on_air(self):
+        self.publish()
+        with patch('admin.health.broadcaster', return_value='healthy'):
+            browser = self.browser(360)
+            browser.visit('dashboard', 'On air')
+            self.assertEqual(browser.content().count('On air'), 2)
+            browser.visit('channels/101', '1 playable')
+            self.assertNotIn('On air', browser.content())
+            self.assertIn('Published', browser.content())
+
     def test_invalid_channel_never_opens_a_different_editor(self):
         browser = self.browser()
         browser.visit('channels/101', 'Edit Channel')
-        for number in ['0', '999', 'invalid']:
+        for number in ['0', '999', 'invalid', '101/extra', '01', '9007199254740992']:
             browser.visit('channels/' + number, 'Channel no longer exists.')
             self.assertNotIn('Edit Channel', browser.content())
             browser.visit('channels', '101')
+
+    def test_stale_selection_and_cancel(self):
+        browser = self.browser(360)
+        browser.js("sessionStorage.setItem('channel', '999')")
+        browser.visit('channels/editor', 'Edit Channel')
+        self.assertIn('101 · 101', browser.content())
+        browser.choose('Switch Channel', '102 · 102')
+        browser.click('+ Add Channel')
+        browser.click('Cancel')
+        browser.until("document.querySelector('#content h2')?.innerText.includes('102 · 102')")
+        self.assertEqual(browser.js('location.hash'), '#channels/editor')
+        browser.visit('channels/new', 'Create Channel')
+        browser.click('Cancel')
+        browser.until("location.hash === '#channels' && !!document.querySelector('.lineup')")
+        browser.visit('channels/editor', 'Edit Channel')
+        self.assertIn('102 · 102', browser.content())
 
     def test_storage_denied(self):
         browser = self.browser(deny_storage=True)
@@ -117,6 +143,78 @@ class AdminUI(TransferFixture):
         self.assertTrue(browser.js("document.querySelector('.wizard > .actions button:last-child').disabled"))
         self.assertEqual(browser.js('location.hash'), '#setup')
         browser.capture('setup-channel')
+        browser.click('Delete Channel')
+        browser.click('Confirm deletion')
+        browser.until("document.body.innerText.includes('Create Channel')")
+        self.assertEqual(browser.js('location.hash'), '#setup')
+
+    def test_failed_settings_save_does_not_publish_changes(self):
+        browser = self.browser()
+        browser.visit('settings', 'Save download settings')
+        browser.until("document.body.innerText.includes('Save storage settings')")
+        browser.js("document.querySelector('[name=scan_hours]').form.elements.concurrency.value = 4")
+        browser.fill('window_start', '09:00')
+        browser.click('Save download settings')
+        browser.until("document.body.innerText.includes('Choose different start and end times')")
+        storage_value = "document.querySelector('[name=global_gib]').form.elements.concurrency.value"
+        self.assertEqual(browser.js(storage_value), '1')
+        browser.fill('window_end', '11:00')
+        browser.click('Save download settings')
+        browser.until("document.body.innerText.includes('Download settings saved')")
+        self.assertEqual(browser.js(storage_value), '4')
+        browser.visit('settings/programming', 'Save defaults')
+        browser.click('Save defaults')
+        browser.until("document.body.innerText.includes('No changes.')")
+
+    def test_late_settings_response_cannot_undo_a_save(self):
+        browser = self.browser()
+        # Hold the real GET response while the other panel saves a new default.
+        browser.js("""(() => {
+            const fetch = window.fetch;
+            window.fetch = async (path, options) => {
+                const response = await fetch(path, options);
+                if (path === '/api/programming' && !options.method) {
+                    await new Promise(resolve => window.resumeDefaults = resolve);
+                }
+                return response;
+            };
+        })()""")
+        browser.visit('settings', 'Save storage settings')
+        browser.until("!!window.resumeDefaults")
+        browser.fill('cache_gib', '19')
+        browser.click('Save storage settings')
+        browser.until("document.body.innerText.includes('Storage settings saved')")
+        browser.js("window.resumeDefaults()")
+        browser.until("document.body.innerText.includes('Save defaults')")
+        self.assertEqual(browser.js("document.querySelector('[name=freshness]').form.elements.cache_gib.value"), '19')
+
+    def test_settings_keep_drafts_and_share_saved_limits(self):
+        browser = self.browser()
+        browser.visit('settings', 'Save storage settings')
+        browser.until("document.body.innerText.includes('Save download settings') && document.body.innerText.includes('Save defaults')")
+        browser.js("""(() => {
+            window.storageFields = document.querySelector('[name=global_gib]').form.elements;
+            window.downloadFields = document.querySelector('[name=scan_hours]').form.elements;
+            window.defaults = document.querySelector('[name=freshness]').form.elements;
+            storageFields.concurrency.value = 3;
+            storageFields.global_gib.value = 60;
+            downloadFields.concurrency.value = 2;
+            downloadFields.bandwidth_mib.value = 9;
+        })()""")
+        browser.click('Save download settings')
+        browser.until("document.body.innerText.includes('Download settings saved')")
+        self.assertEqual(browser.js("[storageFields.concurrency.value, storageFields.bandwidth_mib.value, storageFields.global_gib.value]"),
+                         ['3', '9', '60'])
+        browser.js("storageFields.cache_gib.value = 17")
+        browser.click('Save storage settings')
+        browser.until("document.body.innerText.includes('Storage settings saved')")
+        self.assertEqual(browser.js("[downloadFields.concurrency.value, defaults.cache_gib.value]"), ['3', '17'])
+        browser.js("defaults.cache_gib.value = 22")
+        browser.click('Save defaults')
+        browser.until("document.body.innerText.includes('Defaults saved')")
+        self.assertEqual(browser.js("storageFields.cache_gib.value"), '22')
+        browser.visit('settings/storage', 'Save storage settings')
+        self.assertEqual(browser.js("document.querySelector('[name=cache_gib]').value"), '22')
 
     def test_channel_views(self):
         self.publish()

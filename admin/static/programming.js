@@ -2,7 +2,7 @@ import {api} from './api.js';
 
 const endpoint = '/api/programming';
 
-export async function programming(panel, channel, reload) {
+export async function programming(panel, {channel, reload, bind}) {
     panel.classList.add('programming');
     let defaults;
     try {
@@ -40,19 +40,13 @@ export async function programming(panel, channel, reload) {
     host.append(form);
     const fields = form.elements;
     const keys = Object.keys(defaults);
-    const baseline = {...(channel || defaults)};
+    const saveDefaults = channel ? null : bind(form, endpoint, defaults);
     if (channel) {
         fields.height.prepend(new Option(`Default · ${defaults.height}p`, ''));
         for (const key of ['cache_gib', 'freshness']) fields[key].placeholder = `Default · ${defaults[key]}`;
-    } else {
-        const listener = new AbortController();
-        window.addEventListener('hashchange', () => listener.abort(), {once: true});
-        window.addEventListener('budgetchange', event => {
-            fields.cache_gib.value = baseline.cache_gib = event.detail;
-        }, {signal: listener.signal});
     }
     for (const key of keys) {
-        fields[key].value = baseline[key] ?? '';
+        if (channel) fields[key].value = channel[key] ?? '';
         fields[key].required = !channel;
     }
     const status = form.querySelector('[role=status]');
@@ -60,24 +54,24 @@ export async function programming(panel, channel, reload) {
     form.oninput = () => status.textContent = error.textContent = '';
     form.onsubmit = async event => {
         event.preventDefault();
-        const changes = {};
-        for (const key of keys) {
-            const value = fields[key].value === '' ? null : Number(fields[key].value);
-            if (value !== (baseline[key] ?? null)) changes[key] = value;
-        }
-        if (!Object.keys(changes).length) {
-            status.textContent = 'No changes.';
-            return;
-        }
         const button = form.querySelector('button');
         button.disabled = true;
         try {
-            const saved = await api(endpoint, channel ? {number: channel.number, ...changes} : changes);
-            if (!panel.isConnected) return;
-            if (channel) return await reload();
-            Object.assign(baseline, changes);
-            if ('cache_gib' in changes) window.dispatchEvent(new CustomEvent('budgetchange', {detail: saved.cache_gib}));
-            status.textContent = 'Defaults saved.';
+            if (!channel) {
+                status.textContent = await saveDefaults() ? 'Defaults saved.' : 'No changes.';
+                return;
+            }
+            const changes = {};
+            for (const key of keys) {
+                const value = fields[key].value === '' ? null : Number(fields[key].value);
+                if (value !== (channel[key] ?? null)) changes[key] = value;
+            }
+            if (!Object.keys(changes).length) {
+                status.textContent = 'No changes.';
+                return;
+            }
+            await api(endpoint, {number: channel.number, ...changes});
+            if (panel.isConnected) await reload();
         } catch (e) {
             error.textContent = e.message;
         } finally {

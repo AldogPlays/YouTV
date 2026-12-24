@@ -1,5 +1,4 @@
 import {size} from "./size.js";
-import {shareTransfers} from './download-settings.js';
 import {api} from './api.js';
 import {storageForm} from './setup.js';
 
@@ -18,7 +17,7 @@ function usage(panel, state) {
     }
 }
 
-export async function storage(panel, settings) {
+export async function storage(panel, bind) {
     const path = '/api/storage';
     panel.innerHTML = '<div></div><section></section><p role="status"></p><div role="alert"></div>';
     const summary = panel.querySelector('div');
@@ -33,51 +32,35 @@ export async function storage(panel, settings) {
         return;
     }
     if (!panel.isConnected) return;
-    function render() {
-        usage(summary, state);
-        storageForm(editor, state, save, false);
-        editor.oninput = () => { status.textContent = ''; };
-    }
-    function update(values) {
-        const form = editor.querySelector('form');
-        for (const [key, value] of Object.entries(values)) {
-            form.elements[key].value = value;
-            state.preferences[key] = value;
-        }
-        form.dispatchEvent(new Event('input', {bubbles: true}));
-    }
-    render();
-    settings.addEventListener('transferschange', event => {
-        if (event.target === panel) return;
-        update(event.detail);
-    });
-    async function budgetChanged(event) {
-        if (state.preferences.cache_gib === event.detail) return;
-        update({cache_gib: event.detail});
+    usage(summary, state);
+    storageForm(editor, state, save, false);
+    editor.oninput = () => { status.textContent = ''; };
+    let usageRevision = 0;
+    const commit = bind(editor.querySelector('form'), path, state.preferences, async changes => {
+        if (!('cache_gib' in changes)) return;
         try {
-            usage(summary, await api(path));
+            const revision = ++usageRevision;
+            const latest = await api(path);
+            if (revision === usageRevision) usage(summary, latest);
         } catch (err) {
             error.textContent = err.message;
         }
-    }
-    window.addEventListener('budgetchange', budgetChanged);
-    window.addEventListener('hashchange', () => window.removeEventListener('budgetchange', budgetChanged), {once: true});
+    });
 
-    async function save(values) {
+    async function save() {
         const button = editor.querySelector('[type=submit]');
         button.disabled = true;
         status.textContent = 'Saving…';
         error.textContent = '';
         try {
-            const changes = Object.fromEntries(Object.entries(values).filter(([k, v]) => state.preferences[k] !== v));
-            state = await api(path, changes);
-            render();
-            shareTransfers(panel, changes);
-            if ('cache_gib' in changes) window.dispatchEvent(new CustomEvent('budgetchange', {detail: changes.cache_gib}));
+            const latest = await commit();
+            usageRevision++;
+            usage(summary, latest);
             status.textContent = 'Storage settings saved. Changes apply on the next scheduler cycle.';
         } catch (err) {
             error.textContent = err.message;
             status.textContent = '';
+        } finally {
             button.disabled = false;
         }
     }
