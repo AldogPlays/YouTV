@@ -87,4 +87,6 @@ ErsatzTV Next v0.2.11 reads Channel definitions at startup. YouTV checks replace
 
 The portable base Compose file uses software transcoding for incompatible streams. On this laptop .env selects compose.yaml and compose.vaapi.yaml with COMPOSE_FILE. The optional overlay maps /dev/dri/renderD128 for VA-API. Use it only on hosts with a suitable render device. The broadcaster copies compatible H.264 and AAC streams where possible. The scheduler does not need GPU access.
 
+Run `nix develop -c make install-hooks` once per clone to enable local checks before commits and pushes. See [browser checks and screenshots](docs/agents/frontend.md) for admin UI work.
+
 For local development on Linux, run `nix develop -c make check` with flakes enabled. See [local checks](docs/agents/testing.md) for individual commands and isolated playback tests. Without Nix, run `python3 -m unittest -v` with Python 3.11+ and OpenSSL for the offline suite.

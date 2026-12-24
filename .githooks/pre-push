@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Git supplies one record per ref. A deleted ref has no local commit.
+declare -A checked
+while read -r local_ref oid remote_ref remote_oid; do
+    [[ $oid =~ ^0+$ ]] && continue
+    commit=$(git rev-parse --verify "$oid^{commit}")
+    [[ -n ${checked[$commit]:-} ]] && continue
+    echo "Checking $local_ref ($commit) before push"
+    (
+        unset $(git rev-parse --local-env-vars)
+        scratch=$(mktemp -d)
+        trap 'rm -rf -- "$scratch"' EXIT
+        git clone --quiet --local --no-checkout . "$scratch/repo"
+        cd "$scratch/repo"
+        git checkout --quiet --detach "$commit"
+        nix develop -c make check
+    ) </dev/null
+    checked[$commit]=1
+done

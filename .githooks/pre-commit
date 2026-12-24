@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+git diff --cached --check
+# Lint the index so partial staging cannot hide an error behind an unstaged fix.
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+git checkout-index --all --prefix="$stage/"
+nix develop -c make -C "$stage" lint-code </dev/null

@@ -1,20 +1,44 @@
-.PHONY: check lint test compose
+.PHONY: check lint lint-code test compose install-hooks
 
 PYTHON ?= python3
 COMPOSE = docker-compose --env-file /dev/null -f compose.yaml
 
-check: lint compose test
+check: lint compose test test-ui
 
-lint:
-	ruff check --no-cache --target-version py311 --select E9,F *.py admin smoke/yt-dlp
-	@for file in admin/static/*.js; do node --input-type=module --check < "$$file" || { echo "$$file" >&2; exit 1; }; done
+lint: lint-code
 	git diff --check HEAD
+
+lint-code:
+	ruff check --no-cache --target-version py311 --select E9,F *.py admin smoke/yt-dlp smoke/*.py
+	@for file in admin/static/*.js; do node --input-type=module --check < "$$file" || { echo "$$file" >&2; exit 1; }; done
 
 compose:
 	$(COMPOSE) config --quiet
 	$(COMPOSE) -f compose.vaapi.yaml config --quiet
 	$(COMPOSE) -f smoke/compose.yaml config --quiet
 
-unexport YOUTV_TEST_FEED YOUTV_BROADCASTER YOUTV_TEST_DATA
+unexport YOUTV_TEST_FEED YOUTV_BROADCASTER YOUTV_TEST_DATA YOUTV_SCREENSHOTS
 test:
 	$(PYTHON) -B -m unittest -v
+
+.PHONY: test-ui screenshots
+test-ui:
+	bash smoke/browser.sh
+
+screenshots:
+	YOUTV_SCREENSHOTS=.runtime/screenshots bash smoke/browser.sh AdminUI.test_channel_views
+
+install-hooks:
+	@path=$$(git config --get core.hooksPath || true); \
+	if [ -n "$$path" ] && [ "$$path" != .githooks ]; then \
+		echo "Existing hooks path: $$path. Integrate .githooks manually." >&2; exit 1; \
+	fi; \
+	if [ -z "$$path" ]; then \
+		for hook in "$$(git rev-parse --git-path hooks)"/*; do \
+			case "$$hook" in *.sample) continue;; esac; \
+			if [ -f "$$hook" ] && [ -x "$$hook" ]; then \
+				echo "Existing hook: $$hook. Integrate .githooks manually." >&2; exit 1; \
+			fi; \
+		done; \
+	fi
+	git config --local core.hooksPath .githooks
