@@ -32,7 +32,7 @@ export async function programming(panel, {channel, reload, bind}) {
           <label>Cache budget (GiB)<input type="number" name="cache_gib" min="0" max="10000" step="any"></label>
         </div>
         <p>Freshness gives new releases extra weight that halves each week. At 1× all ages have equal weight.
-        Repeat avoidance and Creator variety still apply. Published Airings stay in the rolling 24-hour guide.</p>
+        Repeat avoidance and Creator variety still apply. Published Airings stay in the rolling guide.</p>
         <p>The broadcast target applies when transcoding. Compatible streams can pass through at their original
         resolution. Set download quality separately in Settings → Downloads.</p>
         <div role="alert"></div><button>${channel ? 'Save programming' : 'Save defaults'}</button>

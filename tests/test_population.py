@@ -1,9 +1,12 @@
 """Channel population observed through HTTPS and the published XMLTV guide."""
+from contextlib import closing
 import json
 import subprocess
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from tests.test_downloads import TransferFixture
+import library
+from tests.test_downloads import SimulatedTransfer, TransferFixture
 
 
 class Population(TransferFixture):
@@ -33,9 +36,13 @@ class Population(TransferFixture):
             self.generate()
         self.downloader = download
         self.generate(offline=True)
-        self.assertEqual(len(self.guide()), 24)
+        self.assertEqual(len(self.guide()), 2)
         self.generate()
         self.assertEqual(len(self.transfers), 2)
+        items = json.loads((self.data / "current/101/playout/0_4102444800.json").read_text())["items"]
+        self.assertEqual(items[0]["source"], items[1]["source"])
+        self.assertNotEqual(items[1]["source"], items[2]["source"])
+        self.assertEqual(len(items), len(self.guide()))
 
     def population(self):
         status, body, _ = self.request("/api/population", cookie=self.cookie)
@@ -108,6 +115,45 @@ class Population(TransferFixture):
         self.assertEqual(len(self.transfers), 2)
         self.assertEqual(self.jobs()["queue"], [])
 
+    def test_shared_pool_stops_at_target_without_guide_updates(self):
+        self.catalogue(5)
+        self.request("/api/download-settings", dict(target_hours=3), self.cookie)
+        probe = dict(format=dict(duration="7200"), streams=[dict(codec_type="audio"), dict(codec_type="video")])
+        with closing(library.connect(self.data)) as db, patch("subprocess.run", side_effect=self.downloader), \
+             patch("subprocess.Popen", SimulatedTransfer), patch("subprocess.check_output", return_value=json.dumps(probe)):
+            pools = {101: {}, 102: {}}
+            scanned = library.index(db, self.channels, self.clock)
+            work = library.plan(db, self.data, self.channels, self.clock, scanned, pools)
+            library.refresh_all(db, self.data, self.channels, {101: set(), 102: set()}, self.clock, work, pools=pools)
+        self.assertEqual(len(self.transfers), 2)
+        self.assertEqual(self.jobs()["queue"], [])
+        self.assertEqual([row["unique_ms"] for row in self.population()["channels"]], [14400000, 14400000])
+
+    def test_shared_download_keeps_only_the_channel_still_below_target(self):
+        first, second = self.channels
+        self.channels = [first]
+        self.generate()
+        self.request("/api/download-settings", dict(target_hours=2), self.cookie)
+        extra = "https://www.youtube.com/@extra"
+        first["sources"].append(extra)
+        second["sources"] = [extra]
+        self.channels = [first, second]
+        download = self.downloader
+
+        def unknown(args, **kwargs):
+            if "--flat-playlist" in args:
+                entries = [dict(id=f"{i:011}") for i in range(4)]
+                return subprocess.CompletedProcess(args, 0, json.dumps(dict(entries=entries)))
+            return download(args, **kwargs)
+
+        self.downloader = unknown
+        self.generate()
+        jobs = {j["video"]: j["channels"] for j in self.jobs()["history"]}
+        self.assertEqual(jobs["00000000000"], [101, 102])
+        self.assertEqual(jobs["00000000001"], [102])
+        self.assertEqual(self.jobs()["queue"], [])
+        self.assertEqual(len(self.transfers), 3)
+
     def test_small_budget_preserves_first_playable_and_waits_for_capacity(self):
         self.catalogue(5)
         self.channels = [dict(self.channels[0], cache_gib=7 / 1024**3)]
@@ -115,7 +161,7 @@ class Population(TransferFixture):
         self.clock += 3600
         self.generate()
         self.assertEqual(len(self.transfers), 1)
-        self.assertEqual(len(self.guide()), 24)
+        self.assertEqual(len(self.guide()), 2)
         self.assertEqual(self.population()["channels"][0]["unique_ms"], 3600000)
         self.assertFalse(self.jobs()["failures"])
         self.channels[0]["cache_gib"] = 1
@@ -189,7 +235,7 @@ class Population(TransferFixture):
                     first.append(self.guide()[0].attrib)
                     time.time.return_value += 1800
                     raise subprocess.TimeoutExpired(args, .25)
-                self.assertGreaterEqual(len(self.guide()), 24)
+                self.assertEqual(len(self.guide()), 3)
                 self.assertEqual(first[0], self.guide()[0].attrib)
             return download(args, **kwargs)
 

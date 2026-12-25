@@ -366,28 +366,13 @@ def attempt(db, root, number, key, maximum, policy, now):
             downloads.transition(db, key, "failed", now)
 
 
-def make_room(db, root, number, protected, limit, needed, playable):
-    if needed > limit:
-        return False
-    current = members(db, number)
-    room = limit - sum(r["bytes"] for r in current)
-    for victim in current:
-        if room >= needed:
-            break
-        if victim["video"] in protected or playable == {victim["video"]}:
-            continue
-        release(db, root, number, victim)
-        playable.discard(victim["video"])
-        room += victim["bytes"]
-    return room >= needed
-
-
 def refresh_all(db, root, channels, protected, now, work, progress=None, pools=None, check_state=None):
     """Share admission across Channels. Only yt-dlp processes run in parallel."""
     values = preferences.load(root)
     policy = preferences.policy(root)
     global_limit = int(values["global_gib"] * GIB)
     limits = {c["number"]: int(c.get("cache_gib", values["cache_gib"]) * GIB) for c in channels}
+    by_number = {c["number"]: c for c in channels}
     owners = {}
     for number in limits:
         for row in work[number]:
@@ -406,15 +391,9 @@ def refresh_all(db, root, channels, protected, now, work, progress=None, pools=N
     reservations = {}
 
     def room(number, needed):
-        # Filling adds variety. Only normal rotation can replace eligible media.
-        keep = protected[number] | storage.withdrawn(db, number, now)
-        if values.get("storage_pending"):
-            keep.update(row["video"] for row in members(db, number))
-        if number in filling:
-            keep = keep.union(pools[number])
-        eligible = ({key for key, item in pools[number].items() if not item.get("published_only")}
-                    if pools is not None else {row["video"] for row in members(db, number)})
-        return make_room(db, root, number, keep, limits[number], needed, eligible)
+        pool = pools[number] if pools is not None else None
+        return storage.make_room(db, root, number, protected[number], now, limits[number], needed,
+                                 pool, filling=number in filling, pending=values.get("storage_pending"))
 
     def share(row):
         key = row["video"]
@@ -427,17 +406,26 @@ def refresh_all(db, root, channels, protected, now, work, progress=None, pools=N
                     db.execute("INSERT OR IGNORE INTO pool VALUES(?,?)", (number, key))
 
     def updated(changed):
+        if pools is not None:
+            for n in changed:
+                pools[n] = playable(db, root, by_number[n], protected[n])
+        done = {n for n in changed if n in filling and unique_ms(pools[n]) >= target}
+        if done:
+            filling.difference_update(done)
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                for key in remaining.keys() - requested(db):
+                    if done.isdisjoint(owners[key]):
+                        continue
+                    owners[key] = [n for n in owners[key] if n not in done]
+                    if owners[key]:
+                        db.execute("UPDATE downloads SET channels=? WHERE video=? AND state='pending'",
+                                   (json.dumps(owners[key]), key))
+                    else:
+                        del remaining[key]
+                        db.execute("DELETE FROM downloads WHERE video=? AND state='pending'", (key,))
         if progress and (remaining or active):
-            progress(changed)
-            filling_done = {n for n in changed if n in filling and unique_ms(pools[n]) >= target}
-            if filling_done:
-                filling.difference_update(filling_done)
-                with db:
-                    for key in remaining.keys() - requested(db):
-                        owners[key] = [n for n in owners[key] if n not in filling_done]
-                        if not owners[key]:
-                            del remaining[key]
-                            db.execute("DELETE FROM downloads WHERE video=? AND state='pending'", (key,))
+            progress()
 
     try:
         while remaining or active:
@@ -504,7 +492,7 @@ def wait_for_transfer(active, progress):
         if finished:
             return finished
         if progress:
-            progress(())
+            progress()
 
 
 def playable(db, root, channel, protected=(), *, repair=True):
@@ -528,15 +516,7 @@ def playable(db, root, channel, protected=(), *, repair=True):
         result[video] = dict(row, path=str(path.absolute()), published_only=video not in allowed,
                              url=f"https://www.youtube.com/watch?v={video}",
                              thumbnail=f"https://i.ytimg.com/vi/{video}/maxresdefault.jpg")
-    # Stop extending the oldest file near capacity. Honour all published
-    # airings until they expire, even when the whole pool is scheduled.
-    limit = int(channel.get("cache_gib", 10) * GIB)
-    remaining = sum(item["bytes"] for item in result.values())
-    for item in list(result.values())[:-1]:
-        if remaining < limit * 0.85:
-            break
-        item["retiring"] = True
-        remaining -= item["bytes"]
+    storage.rotate(result, int(channel.get("cache_gib", 10) * GIB))
     return result
 
 

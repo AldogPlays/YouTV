@@ -99,7 +99,7 @@ export async function downloads(view, {target: selected = 'queue', tools}) {
         }
         const {channels, target_hours} = data.population;
         pools.replaceChildren(element('h2', 'Unique programming hours'),
-            element('small', 'Each playable Episode counts once. Repeats in the 24-hour guide add no time.'),
+            element('small', 'Each playable Episode counts once. Repeats in the guide add no time.'),
             ...channels.map(channel => poolRow(channel, target_hours)));
         pools.hidden = !channels.length;
         const jobs = data[selected];

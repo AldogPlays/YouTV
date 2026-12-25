@@ -118,6 +118,57 @@ def headroom(number, needed, channel_room, global_room, free):
     return min(channel_room, global_room, free // 4), ""
 
 
+def published(root, number, now):
+    return {r["video"] for r in timeline.previous(root, number)
+            if datetime.fromisoformat(r["finish"]).timestamp() > now}
+
+
+def rotate(pool, limit, retiring=()):
+    """Count each Episode already leaving rotation once toward future headroom."""
+    active = []
+    for key, item in pool.items():
+        item["retiring"] = key in retiring
+        if not item["retiring"] and not item.get("published_only"):
+            active.append(item)
+    remaining = sum(item["bytes"] for item in active)
+    for item in active[:-1]:
+        if remaining < limit * 0.85:
+            break
+        item["retiring"] = True
+        remaining -= item["bytes"]
+
+
+def can_retire(video, playable):
+    return video not in playable or len(playable) > 1
+
+
+def make_room(db, root, number, promised, now, limit, needed, pool, *, filling, pending):
+    """A transfer may replace old media only after all promised Airings expire."""
+    if needed > limit:
+        return False
+    current = library.members(db, number)
+    room = limit - sum(r["bytes"] for r in current)
+    if pending or room >= needed:
+        return room >= needed
+    keep = promised | withdrawn(db, number, now)
+    if filling:
+        keep.update(pool)
+    playable = ({key for key, item in pool.items() if not item.get("published_only")}
+                if pool is not None else {row["video"] for row in current})
+    for row in current:
+        key = row["video"]
+        if key in keep or not can_retire(key, playable):
+            continue
+        library.release(db, root, number, row)
+        playable.discard(key)
+        if pool is not None:
+            pool.pop(key, None)
+        room += row["bytes"]
+        if room >= needed:
+            return True
+    return False
+
+
 def withdrawn(db, number, now):
     return {row[0] for row in db.execute(
         "SELECT video FROM withdrawn WHERE channel=? AND finish>?", (number, now))}
@@ -137,9 +188,7 @@ def cleanup(db, root, channels, now):
     for channel in channels:
         n = channel["number"]
         try:
-            protected[n] = {r["video"] for r in timeline.previous(root, n)
-                            if datetime.fromisoformat(r["finish"]).timestamp() > now}
-            protected[n].update(withdrawn(db, n, now))
+            protected[n] = published(root, n, now) | withdrawn(db, n, now)
             remaining[n] = set(library.playable(db, root, channel))
         except (OSError, ValueError, TypeError, KeyError):
             # Unknown publication state must never authorize a release.
@@ -150,7 +199,7 @@ def cleanup(db, root, channels, now):
         video = row["video"]
         refs = owners[video]
         # Don't strand a Channel by automatically evicting its last playable Episode.
-        eligible = {n for n in refs if n in remaining and (video not in remaining[n] or len(remaining[n]) > 1)}
+        eligible = {n for n in refs if n in remaining and can_retire(video, remaining[n])}
         victims = {n for n in eligible if excess[n] > 0}
         if shortage > 0 and refs == eligible:
             victims = refs

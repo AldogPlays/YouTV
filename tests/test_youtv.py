@@ -248,6 +248,19 @@ class LibraryTests(MediaTestCase):
         self.assertEqual(self.db.execute("SELECT failure FROM episodes WHERE video=?",
                                         (self.key,)).fetchone()[0], "age restricted")
 
+    def test_published_only_file_already_frees_enough_space_for_rotation(self):
+        for key in ("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"):
+            self.seed(key)
+        with self.db:
+            self.db.executemany("INSERT INTO sources VALUES('source',?)", [("aaaaaaaaaaa",), ("bbbbbbbbbbb",)])
+        channel = dict(self.channel, cache_gib=12/library.GIB)
+        videos = library.playable(self.db, self.root, channel, {"ccccccccccc"})
+        now = datetime(2026, 12, 22, tzinfo=UTC)
+        current = dict(video="ccccccccccc", start=now.isoformat(), finish=(now + timedelta(seconds=50)).isoformat())
+        rows = timeline.schedule(videos, [current], now, 1)
+        self.assertEqual(rows[0], current)
+        self.assertEqual({r["video"] for r in rows[1:3]}, {"aaaaaaaaaaa", "bbbbbbbbbbb"})
+
     def test_channel_filter_and_retirement_do_not_cancel_published_airings(self):
         for key in ("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"):
             self.seed(key)

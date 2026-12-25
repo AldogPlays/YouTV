@@ -91,6 +91,12 @@ def enqueue(db, plans, now, *, reconcile=False):
                 DO UPDATE SET channels=excluded.channels""", (video, json.dumps(numbers), now))
 
 
+def outstanding_channels(db):
+    """Include interrupted transfers before the scheduler recovers them."""
+    rows = db.execute("SELECT channels FROM downloads WHERE state IN ('pending', 'active')")
+    return {number for row in rows for number in json.loads(row[0])}
+
+
 def ordered(db, picks):
     # Re-read priority between transfers, including edits made during a long download.
     remaining = {row["video"]: row for row in picks}

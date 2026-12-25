@@ -61,16 +61,16 @@ def _generate(root, channels, fetch, *, offline, state, applied):
         for channel in channels:
             n = channel["number"]
             try:
-                published = {r["video"] for r in timeline.previous(root, n)
-                             if datetime.fromisoformat(r["finish"]).timestamp() > now}
+                published = storage.published(root, n, now)
                 pools[n] = library.playable(db, root, channel, published)
                 protected[n] = published
             except (ValueError, KeyError, TypeError, OSError):
                 statuses[n] = availability.describe(channel, error="Cannot read schedule or media.")
 
-        provisional = {}
+        publication = timeline.Publication(pools, now)
 
-        def publish():
+        def publish(*, final=False):
+            outstanding = downloads.outstanding_channels(db)
             plans = []
             clock = datetime.fromtimestamp(time.time(), UTC)
             for channel in channels:
@@ -78,17 +78,14 @@ def _generate(root, channels, fetch, *, offline, state, applied):
                 if n not in pools:
                     continue
                 videos = pools[n]
-                for video in retiring.get(n, ()):
-                    if video in videos:
-                        videos[video]["retiring"] = True
+                if n in retiring:
+                    storage.rotate(videos, int(channel["cache_gib"] * library.GIB), retiring[n])
                 statuses[n] = availability.describe(
                     channel, len(videos), refresh_failed=bool(failures.intersection(channel["sources"])))
                 if not videos:
                     continue
                 try:
-                    rows = timeline.advance(root, channel, videos, clock)
-                    if n in provisional:
-                        rows = rows[:1]
+                    rows = timeline.advance(root, channel, videos, clock, publication.horizon(n, outstanding, final))
                 except (ValueError, KeyError, TypeError, OSError, sqlite3.Error):
                     statuses[n] = availability.describe(channel, error="Cannot advance schedule or history.")
                     continue
@@ -110,40 +107,19 @@ def _generate(root, channels, fetch, *, offline, state, applied):
         if not offline:
             ready = [c for c in channels if c["number"] in pools]
             work = library.plan(db, root, ready, now, scanned_sources, pools)
-            waiting = {n for n in pools if not pools[n]}
-            due = now + 3600
             if any(pools.values()) and any(work.values()):
                 publish()
 
-            def progress(changed):
-                nonlocal due
-                for channel in ready:
-                    n = channel["number"]
-                    if n in changed:
-                        pools[n] = library.playable(db, root, channel, protected[n])
-                first = {n for n in waiting if pools[n]}
-                # Start playback immediately without committing a whole day
-                # to one Episode while a second transfer is underway.
-                instant = time.time()
-                for n in first:
-                    if len(pools[n]) == 1 and len(work[n]) > 1:
-                        provisional[n] = instant + next(iter(pools[n].values()))["duration"] / 2000
-                extend = {n for n, deadline in provisional.items()
-                          if len(pools[n]) > 1 or instant >= deadline}
-                for n in extend:
-                    del provisional[n]
-                if first or extend or instant >= due:
-                    waiting.difference_update(first)
+            def progress():
+                if publication.ready(pools, time.time()):
                     publish()
-                    due = time.time() + 3600
 
             library.refresh_all(db, root, ready, protected, now, work, progress, pools, check_state)
             for channel in ready:
                 n = channel["number"]
                 if work[n]:
                     pools[n] = library.playable(db, root, channel, protected[n])
-        provisional.clear()
-        publish()
+        publish(final=True)
         return statuses
 
 
