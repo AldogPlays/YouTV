@@ -1,7 +1,7 @@
 """Refresh the shared catalogue and keep independently scheduled channels on air."""
 import argparse
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import fcntl
 import os
 import sqlite3
@@ -44,107 +44,137 @@ class Replan(Exception):
 def _generate(root, channels, fetch, *, offline, state, applied):
     channels = [channel for channel in channels if channel.get("enabled", True)]
     with closing(library.connect(root)) as db:
-        def check_state():
-            if configuration.scheduling_state(db) != state:
-                raise Replan
+        policy = preferences.policy(root)
+        failures = set()
+        scanned_sources = set()
+
+        def cover_scan():
+            reserve = timedelta(seconds=library.SCAN_TIMEOUT + 10)
+            for c in channels:
+                try:
+                    rows = timeline.previous(root, c["number"])
+                    if not rows:
+                        continue
+                    remaining = datetime.fromisoformat(rows[-1]["finish"]).timestamp() - time.time()
+                    if not 0 < remaining <= reserve.total_seconds():
+                        continue
+                except (ValueError, KeyError, TypeError, OSError):
+                    continue
+                # Use the same cached publication path as a restart. This also
+                # protects any new fallback Airings before the next admission.
+                _cycle(db, root, channels, state, applied, failures, set(), offline=True, reserve=reserve)
+                break
 
         now = int(time.time())
         if not offline:
             youtube_session.maintain(now)
-        failures = set()
-        scanned_sources = set() if offline else library.index(db, channels, now, fetch, failures=failures,
-            scan_hours=preferences.policy(root)["scan_hours"])
-        check_state()
-        retiring = storage.cleanup(db, root, channels, now)
-        statuses = {}
-        pools = {}
-        protected = {}
+            scanned_sources = library.index(db, channels, now, fetch, failures=failures,
+                scan_hours=policy["scan_hours"], before_scan=cover_scan if not policy["target_hours"] else None)
+        return _cycle(db, root, channels, state, applied, failures, scanned_sources, offline=offline)
+
+
+def _cycle(db, root, channels, state, applied, failures, scanned_sources, *, offline, reserve=None):
+    def check_state():
+        if configuration.scheduling_state(db) != state:
+            raise Replan
+
+    check_state()
+    # Airings can end between whole seconds, including while Sources are scanning.
+    now = time.time()
+    retiring = storage.cleanup(db, root, channels, now)
+    statuses = {}
+    pools = {}
+    protected = {}
+    for channel in channels:
+        n = channel["number"]
+        try:
+            published = storage.published(root, n, now)
+            pools[n] = library.playable(db, root, channel, published)
+            protected[n] = published
+        except (ValueError, KeyError, TypeError, OSError):
+            statuses[n] = availability.describe(channel, error="Cannot read schedule or media.")
+
+    publication = timeline.Publication(pools, now)
+    rotation = {}
+
+    def publish(*, final=False):
+        outstanding = downloads.outstanding_channels(db)
+        plans = []
+        clock = datetime.fromtimestamp(time.time(), UTC)
         for channel in channels:
             n = channel["number"]
+            if n not in pools:
+                continue
+            videos = pools[n]
+            if n in retiring:
+                storage.rotate(videos, int(channel["cache_gib"] * library.GIB), retiring[n])
+            statuses[n] = availability.describe(
+                channel, len(videos), refresh_failed=bool(failures.intersection(channel["sources"])))
+            if not videos:
+                continue
             try:
-                published = storage.published(root, n, now)
-                pools[n] = library.playable(db, root, channel, published)
-                protected[n] = published
-            except (ValueError, KeyError, TypeError, OSError):
-                statuses[n] = availability.describe(channel, error="Cannot read schedule or media.")
+                horizon = publication.horizon(n, videos, outstanding, final)
+                if n in rotation:
+                    selection = rotation[n]
+                    rows = selection.advance(root, videos, clock, final, reserve)
+                    if rows and not final:
+                        last = next(r for r in reversed(rows) if not r.get("planned"))
+                        publication.due = min(publication.due, rolling.midpoint(last).timestamp())
+                    videos = selection.choices | videos
+                else:
+                    rows = timeline.advance(root, channel, videos, clock, horizon)
+            except (ValueError, KeyError, TypeError, OSError, sqlite3.Error):
+                statuses[n] = availability.describe(channel, error="Cannot advance schedule or history.")
+                continue
+            plans.append((channel, videos, rows))
+            print(f'{channel["name"]}: {len(pools[n])} videos ready', flush=True)
+        if offline and not plans and any((root / "current" / str(c["number"])).exists() for c in channels):
+            raise RuntimeError("No playable media. Retaining previous guide.")
+        check_state()
+        withdrawn = deletion.withdraw(db, root, {c["number"] for c in channels}, clock)
+        broadcast.publish_lineup(root, plans, statuses=statuses)
+        applied()
+        deletion.cleanup(db, root, withdrawn)
+        for channel, _, rows in plans:
+            timeline.remember(root / str(channel["number"]), rows[:1], clock)
+            protected[channel["number"]] = {row["video"] for row in rows if not row.get("planned")}
+        if ready_file := os.getenv("YOUTV_READY"):
+            Path(ready_file).touch()
 
-        publication = timeline.Publication(pools, now)
-        rotation = {}
+    if not offline:
+        ready = [c for c in channels if c["number"] in pools]
+        work = library.plan(db, root, ready, now, scanned_sources, pools, rotation=rotation)
+        # A batch of local shares can finish before we extend the guide.
+        if any(pools.values()) and any(not library.intact_media(root, row)
+                                       for picks in work.values() for row in picks):
+            publish()
 
-        def publish(*, final=False):
-            outstanding = downloads.outstanding_channels(db)
-            plans = []
-            clock = datetime.fromtimestamp(time.time(), UTC)
-            for channel in channels:
-                n = channel["number"]
-                if n not in pools:
-                    continue
-                videos = pools[n]
-                if n in retiring:
-                    storage.rotate(videos, int(channel["cache_gib"] * library.GIB), retiring[n])
-                statuses[n] = availability.describe(
-                    channel, len(videos), refresh_failed=bool(failures.intersection(channel["sources"])))
-                if not videos:
-                    continue
-                try:
-                    horizon = publication.horizon(n, videos, outstanding, final)
-                    if n in rotation:
-                        selection = rotation[n]
-                        rows = selection.advance(root, videos, clock, final)
-                        if rows and not final:
-                            publication.due = min(publication.due, rolling.midpoint(rows[-1]).timestamp())
-                        videos = selection.choices | videos
-                    else:
-                        rows = timeline.advance(root, channel, videos, clock, horizon)
-                except (ValueError, KeyError, TypeError, OSError, sqlite3.Error):
-                    statuses[n] = availability.describe(channel, error="Cannot advance schedule or history.")
-                    continue
-                plans.append((channel, videos, rows))
-                print(f'{channel["name"]}: {len(pools[n])} videos ready', flush=True)
-            if offline and not plans and any((root / "current" / str(c["number"])).exists() for c in channels):
-                raise RuntimeError("No playable media. Retaining previous guide.")
-            check_state()
-            withdrawn = deletion.withdraw(db, root, {c["number"] for c in channels}, clock)
-            broadcast.publish_lineup(root, plans, statuses=statuses)
-            applied()
-            deletion.cleanup(db, root, withdrawn)
-            for channel, _, rows in plans:
-                timeline.remember(root / str(channel["number"]), rows[:1], clock)
-                protected[channel["number"]] = {row["video"] for row in rows if not row.get("planned")}
-            if ready_file := os.getenv("YOUTV_READY"):
-                Path(ready_file).touch()
-
-        if not offline:
-            ready = [c for c in channels if c["number"] in pools]
-            work = library.plan(db, root, ready, now, scanned_sources, pools, rotation=rotation)
-            # A batch of local shares can finish before we extend the guide.
-            if any(pools.values()) and any(not library.intact_media(root, row)
-                                           for picks in work.values() for row in picks):
+        def progress():
+            if publication.ready(pools, time.time()):
                 publish()
 
-            def progress():
-                if publication.ready(pools, time.time()):
-                    publish()
-
-            library.refresh_all(db, root, ready, protected, now, work, progress, pools, check_state)
-            for channel in ready:
-                n = channel["number"]
-                if work[n]:
-                    pools[n] = library.playable(db, root, channel, protected[n])
-                    if n in rotation:
-                        for row in work[n]:
-                            if row["video"] not in pools[n]:
-                                rotation[n].choices.pop(row["video"], None)
-        elif not (policy := preferences.policy(root))["target_hours"]:
-            for channel in channels:
-                n = channel["number"]
-                if n in pools:
-                    choices = rolling.candidates(db, channel, now, policy["auto_retry"])
-                    plan = rolling.Plan(root, n, choices, pools[n], now, set())
-                    if plan.extended:
-                        rotation[n] = plan
-        publish(final=True)
-        return statuses
+        library.refresh_all(db, root, ready, protected, int(now), work, progress, pools, check_state)
+        trim = rotation and not preferences.load(root).get("storage_pending")
+        for channel in ready:
+            n = channel["number"]
+            if work[n]:
+                pools[n] = library.playable(db, root, channel, protected[n])
+                if n in rotation:
+                    if trim:
+                        storage.trim(db, root, n, pools[n], rotation[n].keep | protected[n], now)
+                    for row in work[n]:
+                        if row["video"] not in pools[n]:
+                            rotation[n].choices.pop(row["video"], None)
+    elif not (policy := preferences.policy(root))["target_hours"]:
+        for channel in channels:
+            n = channel["number"]
+            if n in pools:
+                choices = rolling.candidates(db, channel, now, policy["auto_retry"])
+                plan = rolling.Plan(root, n, choices, pools[n], now, set())
+                if plan.extended:
+                    rotation[n] = plan
+    publish(final=True)
+    return statuses
 
 
 @contextmanager

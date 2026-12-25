@@ -1,7 +1,8 @@
 """Plan a Channel's next downloads from the Catalogue before choosing local files."""
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 import json
+import random
 
 import eligibility
 import timeline
@@ -11,16 +12,20 @@ WINDOW = 3
 
 def candidates(db, channel, now, auto_retry):
     choices = {}
+    clock = datetime.fromtimestamp(now, UTC)
+    # Keep the draw stable across retries and identical Channel configurations.
+    draw = random.Random(clock.date().toordinal())
     for source in channel["sources"]:
         rows = db.execute("""SELECT e.* FROM episodes e JOIN sources USING(video)
             WHERE source=? AND retry<=? AND (? OR failure IS NULL OR retry=0)
             AND video NOT IN (SELECT video FROM downloads WHERE state IN ('paused','cancelled'))
             ORDER BY published DESC, video""", (source, now, auto_retry))
         for row in rows:
-            if eligibility.eligible(channel, source, row):
+            if row["video"] not in choices and eligibility.eligible(channel, source, row):
                 key = row["video"]
-                choices.setdefault(key, dict(row, group=row["creator"] or source,
-                    thumbnail=f"https://i.ytimg.com/vi/{key}/maxresdefault.jpg"))
+                weight = timeline.weight(row["published"], clock, channel.get("freshness", 2))
+                choices[key] = dict(row, group=row["creator"] or source, score=draw.random() ** (1 / weight),
+                                    thumbnail=f"https://i.ytimg.com/vi/{key}/maxresdefault.jpg")
     return choices
 
 
@@ -33,7 +38,7 @@ def order(choices, previous):
             groups[row["group"]].append(key)
     recent = {choices[key]["group"]: i for i, key in enumerate(previous) if key in choices}
     for keys in groups.values():
-        keys.sort(key=lambda k: (choices[k]["added"] or 0, -(choices[k]["published"] or 0)), reverse=True)
+        keys.sort(key=lambda k: (choices[k]["added"] or 0, -choices[k]["score"]), reverse=True)
     turn = len(previous)
     while groups:
         group = min(groups, key=lambda g: (recent.get(g, -1), choices[groups[g][-1]]["added"] or 0))
@@ -76,7 +81,7 @@ class Plan:
         self.keep.update(self.upcoming[:slots])
         self.work = [choices[k] for k in self.upcoming[:slots] if k not in pool]
 
-    def advance(self, root, videos, clock, final):
+    def advance(self, root, videos, clock, final, reserve=None):
         old = timeline.previous(root, self.number)
         timeline.remember(root / str(self.number), old, clock)
         rows, cursor, _ = timeline.continuing(videos, old, clock)
@@ -90,18 +95,23 @@ class Plan:
             rows.append(dict(video=key, start=cursor.isoformat(), finish=finish.isoformat()))
             cursor = finish
             confirmed.add(key)
+        if reserve and cursor < clock + reserve:
+            rows = timeline.schedule(videos, rows, clock, 1, reserve)
+            confirmed.update(r["video"] for r in rows)
         if not rows or (len(rows) == 1 and (final or clock >= midpoint(rows[0]))):
             # A stalled transfer must not leave the broadcaster without a next file.
             rows = timeline.schedule(videos, rows, clock, 1, cursor - clock + timedelta(milliseconds=1))
             confirmed.update(r["video"] for r in rows)
-        if not rows or not final:
+        if not rows:
             return rows
         cursor = datetime.fromisoformat(rows[-1]["finish"])
         for key in self.upcoming:
             if cursor >= clock + timeline.DAY:
                 break
-            if key in confirmed or key not in self.choices or (self.choices[key]["duration"] or 0) < 1000:
+            if key in confirmed or key not in self.choices:
                 continue
+            if (self.choices[key]["duration"] or 0) < 1000:
+                break
             finish = cursor + timedelta(milliseconds=self.choices[key]["duration"])
             rows.append(dict(video=key, start=cursor.isoformat(), finish=finish.isoformat(), planned=True))
             cursor = finish

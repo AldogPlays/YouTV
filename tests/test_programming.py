@@ -138,3 +138,15 @@ class Freshness(TransferFixture):
             return files.count("00000000000")
 
         self.assertGreater(new_airings(101), 2 * new_airings(102))
+
+    def test_rolling_guide_promotes_a_new_release_with_higher_freshness(self):
+        self.duration = "300"
+        self.channels[0]["freshness"] = 10
+        self.channels[1]["freshness"] = 1
+        self.generate()
+
+        def position(number):
+            guide = self.data / f"current/{number}/guide.json"
+            return [r["video"] for r in json.loads(guide.read_text())].index("00000000000")
+
+        self.assertLess(position(101), position(102))

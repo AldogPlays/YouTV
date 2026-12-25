@@ -103,6 +103,7 @@ class Rolling(TransferFixture):
 
         self.duration = "120"
         probe = dict(format=dict(duration=self.duration), streams=[dict(codec_type="audio"), dict(codec_type="video")])
+        self.clock += 0.5  # Real playout starts between whole seconds.
         start = self.clock
 
         def tick(delay):
@@ -146,6 +147,7 @@ class Rolling(TransferFixture):
                     time.time.return_value += 190
                     raise subprocess.TimeoutExpired(args, .25)
                 self.assertGreaterEqual(len(self.playout()), 2)
+                self.assertGreater(len(self.guide()), len(self.playout()))
                 from datetime import datetime
                 end = datetime.strptime(self.guide()[len(self.playout()) - 1].get("stop"), "%Y%m%d%H%M%S %z")
                 self.assertGreater(end.timestamp(), time.time() + 60)
@@ -162,3 +164,50 @@ class Rolling(TransferFixture):
         self.assertEqual(len(self.stored()), 3)
         self.assertEqual(self.stored(), set(self.playout()))
         self.assertEqual(len({v[0] for v in self.stored()}), 3)
+
+    def test_expiring_video_can_move_to_another_channel_with_downloads_closed(self):
+        self.generate()
+        first = self.playout()[0]
+        source = self.channels[0]["sources"][int(first[0])]
+        self.channels.append(dict(number=102, name="Replay", sources=[source],
+                                  filters={source: dict(include=[f"{first[0]}-{int(first[1:])}"])}))
+        self.clock += 3600
+        self.request("/api/download-settings", dict(window_start="01:00", window_end="02:00"), self.cookie)
+        self.generate()
+        self.assertEqual(len(self.transfers), 3)
+        self.assertTrue((self.data / "current/102/schedule.json").exists())
+        self.assertIn(first, self.stored())
+
+    def test_closed_download_window_keeps_backups_until_replacements_arrive(self):
+        self.generate()
+        original = self.stored()
+        self.request("/api/download-settings", dict(window_start="01:00", window_end="02:00"), self.cookie)
+        for _ in range(2):
+            self.clock += 3600
+            self.generate()
+            self.assertEqual(self.stored(), original)
+            self.assertGreaterEqual(len(set(self.playout())), 2)
+        self.request("/api/download-settings", dict(window_start="", window_end=""), self.cookie)
+        self.generate()
+        self.assertEqual(len(self.stored()), 3)
+        self.assertEqual(self.stored(), set(self.playout()))
+        self.assertNotEqual(self.stored(), original)
+
+    def test_short_playout_covers_a_blocking_source_refresh(self):
+        from datetime import datetime
+        self.duration = "30"
+        self.generate()
+        self.clock += 30
+        self.request("/api/downloads", dict(action="refresh", source=self.channels[0]["sources"][0]), self.cookie)
+        download = self.downloader
+
+        def outage(args, **kwargs):
+            if "--flat-playlist" in args:
+                end = self.guide()[len(self.playout()) - 1].get("stop")
+                self.assertGreater(datetime.strptime(end, "%Y%m%d%H%M%S %z").timestamp(), self.clock + 120)
+                self.assertTrue(set(self.playout()) <= self.stored())
+                raise subprocess.TimeoutExpired(args, 120)
+            return download(args, **kwargs)
+
+        self.downloader = outage
+        self.generate()

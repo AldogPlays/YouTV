@@ -19,6 +19,7 @@ YTDLP = ["yt-dlp", "--ignore-config", "--js-runtimes", "node", "--no-progress",
          "--socket-timeout", "15", "--retries", "2", "--fragment-retries", "2"]
 ID = re.compile(r"[\w-]{11}", re.ASCII)
 PAGE = 50
+SCAN_TIMEOUT = 120
 
 
 def connect(root):
@@ -61,7 +62,7 @@ def scan(db, source, now, url, tab):
     items = f"1:{PAGE}" if pos == 1 else f"1:10,{pos}:{pos + PAGE - 1}"
     result = subprocess.run(YTDLP + ["--flat-playlist", "--playlist-items", items,
         "--extractor-args", "youtubetab:approximate_date", "-J", "--", url],
-        text=True, capture_output=True, check=True, timeout=120)
+        text=True, capture_output=True, check=True, timeout=SCAN_TIMEOUT)
     data = json.loads(result.stdout)
     if not isinstance(data, dict):
         raise ValueError("invalid Source response")
@@ -96,7 +97,7 @@ def scan(db, source, now, url, tab):
     print(f"Indexed {source}: {len(entries)} entries, next offset {cursor}", flush=True)
 
 
-def index(db, channels, now, force=False, *, failures=None, scan_hours=12):
+def index(db, channels, now, force=False, *, failures=None, scan_hours=12, before_scan=None):
     scanned_sources = set()
     for source in dict.fromkeys(s for c in channels for s in c["sources"]):
         requested = db.execute("SELECT 1 FROM refresh_requests WHERE source=?", (source,)).fetchone()
@@ -104,6 +105,8 @@ def index(db, channels, now, force=False, *, failures=None, scan_hours=12):
             last = db.execute("SELECT checked FROM scans WHERE source=?", (url,)).fetchone()
             if not force and not requested and last and now - last[0] < scan_hours * 3600:
                 continue
+            if before_scan:
+                before_scan()
             try:
                 scan(db, source, now, url, tab)
                 scanned_sources.add(source)
@@ -320,12 +323,14 @@ def plan(db, root, channels, now, scanned_sources, pools, *, rotation=None):
     if generation:
         recover_access(db, channels, now)
     plans = {}
+    keep = {}
     for channel in channels:
         number = channel["number"]
         if not policy["target_hours"]:
             choices = rolling.candidates(db, channel, now, policy["auto_retry"])
             pool = pools[number]
             selection = rolling.Plan(root, number, choices, pool, now, requested(db))
+            keep[number] = selection.keep
             if rotation is not None and selection.extended:
                 rotation[number] = selection
             plans[number] = selection.work
@@ -335,10 +340,13 @@ def plan(db, root, channels, now, scanned_sources, pools, *, rotation=None):
         plans[number] = select_work(db, channel, now, fill=fill,
                                     auto_retry=policy["auto_retry"], deficit=deficit)
     downloads.enqueue(db, {n: [r for r in rows if not intact_media(root, r)]
-                           for n, rows in plans.items()}, now, reconcile=True)
-    if rotation and not preferences.load(root).get("storage_pending"):
-        for n, selection in rotation.items():
-            storage.trim(db, root, n, pools[n], selection.keep, now)
+                           for n, rows in plans.items()}, int(now), reconcile=True)
+    if keep and not preferences.load(root).get("storage_pending"):
+        # An incoming owner has no pool row until refresh_all admits a local
+        # share. Hold the old reference through that handoff.
+        sharing = {r["video"] for rows in plans.values() for r in rows if intact_media(root, r)}
+        for n, keys in keep.items():
+            storage.trim(db, root, n, pools[n], keys | sharing, now)
     if generation:
         youtube_session.acknowledge(generation)
     return plans
@@ -402,10 +410,11 @@ def refresh_all(db, root, channels, protected, now, work, progress=None, pools=N
                 remaining[row["video"]] = row
     active = {}
     reservations = {}
+    local_shares = {k for k, row in remaining.items() if intact_media(root, row)}
 
     def room(number, needed):
         pool = pools[number] if pools is not None else None
-        return storage.make_room(db, root, number, protected[number], now, limits[number], needed,
+        return storage.make_room(db, root, number, protected[number] | local_shares, now, limits[number], needed,
                                  pool, filling=number in filling, pending=values.get("storage_pending"))
 
     def share(row):
@@ -457,6 +466,7 @@ def refresh_all(db, root, channels, protected, now, work, progress=None, pools=N
                 if intact_media(root, row):
                     del remaining[key]
                     share(row)
+                    local_shares.discard(key)
                     updated(owners[key])
                     continue
                 if (preferences.window_delay(policy, int(time.time()))

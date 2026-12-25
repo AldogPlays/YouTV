@@ -5,6 +5,7 @@ import shutil
 
 import library
 import preferences
+import rolling
 import timeline
 
 
@@ -147,7 +148,7 @@ def trim(db, root, number, pool, keep, now):
     keep = keep | withdrawn(db, number, now)
     for row in library.members(db, number):
         key = row["video"]
-        if key not in keep and can_retire(key, pool):
+        if key not in keep and (key not in pool or len(pool) > rolling.WINDOW):
             library.release(db, root, number, row)
             pool.pop(key, None)
 
