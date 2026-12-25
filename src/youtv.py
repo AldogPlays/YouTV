@@ -17,6 +17,7 @@ import deletion
 import downloads
 import preferences
 import library
+import rolling
 import timeline
 import storage
 import youtube_session
@@ -68,6 +69,7 @@ def _generate(root, channels, fetch, *, offline, state, applied):
                 statuses[n] = availability.describe(channel, error="Cannot read schedule or media.")
 
         publication = timeline.Publication(pools, now)
+        rotation = {}
 
         def publish(*, final=False):
             outstanding = downloads.outstanding_channels(db)
@@ -86,12 +88,19 @@ def _generate(root, channels, fetch, *, offline, state, applied):
                     continue
                 try:
                     horizon = publication.horizon(n, videos, outstanding, final)
-                    rows = timeline.advance(root, channel, videos, clock, horizon)
+                    if n in rotation:
+                        selection = rotation[n]
+                        rows = selection.advance(root, videos, clock, final)
+                        if rows and not final:
+                            publication.due = min(publication.due, rolling.midpoint(rows[-1]).timestamp())
+                        videos = selection.choices | videos
+                    else:
+                        rows = timeline.advance(root, channel, videos, clock, horizon)
                 except (ValueError, KeyError, TypeError, OSError, sqlite3.Error):
                     statuses[n] = availability.describe(channel, error="Cannot advance schedule or history.")
                     continue
                 plans.append((channel, videos, rows))
-                print(f'{channel["name"]}: {len(videos)} videos ready', flush=True)
+                print(f'{channel["name"]}: {len(pools[n])} videos ready', flush=True)
             if offline and not plans and any((root / "current" / str(c["number"])).exists() for c in channels):
                 raise RuntimeError("No playable media. Retaining previous guide.")
             check_state()
@@ -101,13 +110,13 @@ def _generate(root, channels, fetch, *, offline, state, applied):
             deletion.cleanup(db, root, withdrawn)
             for channel, _, rows in plans:
                 timeline.remember(root / str(channel["number"]), rows[:1], clock)
-                protected[channel["number"]] = {row["video"] for row in rows}
+                protected[channel["number"]] = {row["video"] for row in rows if not row.get("planned")}
             if ready_file := os.getenv("YOUTV_READY"):
                 Path(ready_file).touch()
 
         if not offline:
             ready = [c for c in channels if c["number"] in pools]
-            work = library.plan(db, root, ready, now, scanned_sources, pools)
+            work = library.plan(db, root, ready, now, scanned_sources, pools, rotation=rotation)
             # A batch of local shares can finish before we extend the guide.
             if any(pools.values()) and any(not library.intact_media(root, row)
                                            for picks in work.values() for row in picks):
@@ -122,6 +131,18 @@ def _generate(root, channels, fetch, *, offline, state, applied):
                 n = channel["number"]
                 if work[n]:
                     pools[n] = library.playable(db, root, channel, protected[n])
+                    if n in rotation:
+                        for row in work[n]:
+                            if row["video"] not in pools[n]:
+                                rotation[n].choices.pop(row["video"], None)
+        elif not (policy := preferences.policy(root))["target_hours"]:
+            for channel in channels:
+                n = channel["number"]
+                if n in pools:
+                    choices = rolling.candidates(db, channel, now, policy["auto_retry"])
+                    plan = rolling.Plan(root, n, choices, pools[n], now, set())
+                    if plan.extended:
+                        rotation[n] = plan
         publish(final=True)
         return statuses
 
@@ -161,7 +182,13 @@ def run(root, args):
                     print(f"Offline restart unavailable: {exc}", flush=True)
             generate(root, None, args.fetch)
             args.fetch = False
-            delay = min(delay, preferences.window_delay(preferences.policy(root), int(time.time())) or delay)
+            policy = preferences.policy(root)
+            now = time.time()
+            delay = min(delay, preferences.window_delay(policy, int(now)) or delay)
+            if not policy["target_hours"]:
+                for channel in channels:
+                    if channel.get("enabled", True):
+                        delay = min(delay, rolling.wake_after(root, channel["number"], now))
         except (RuntimeError, OSError, ValueError, sqlite3.Error, ET.ParseError) as exc:
             if not args.watch:
                 raise SystemExit(str(exc))
@@ -171,7 +198,7 @@ def run(root, args):
             break
         deadline = time.monotonic() + delay
         while time.monotonic() < deadline:
-            if downloads.wake.wait(2):
+            if downloads.wake.wait(min(2, max(0, deadline - time.monotonic()))):
                 downloads.wake.clear()
                 break
             try:

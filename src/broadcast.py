@@ -37,8 +37,9 @@ def channel_files(root, channel, videos, rows):
     for row in rows:
         video = videos[row["video"]]
         start, stop = row["start"], row["finish"]
-        items.append(dict(id=f"{number}-{start}", start=start, finish=stop,
-                          source=dict(source_type="local", path=video["path"])))
+        if not row.get("planned"):
+            items.append(dict(id=f"{number}-{start}", start=start, finish=stop,
+                              source=dict(source_type="local", path=video["path"])))
         entry = ET.SubElement(guide, "programme", channel=tvg, start=guide_time(start),
                               stop=guide_time(stop))
         ET.SubElement(entry, "title").text = video["title"]
@@ -48,7 +49,9 @@ def channel_files(root, channel, videos, rows):
             ET.SubElement(entry, "desc").text = video["description"]
         if video.get("thumbnail"):
             ET.SubElement(entry, "icon", src=video["thumbnail"])
-    publish(state, json.dumps(rows))
+    publish(state, json.dumps([row for row in rows if not row.get("planned")]))
+    if len(items) < len(rows):
+        publish(folder / "guide.json", json.dumps(rows))
     # Next selects files by Unix time range. Atomically replace one rolling
     # file covering 1970–2100 so two overlapping files never compete.
     document(folder / "playout/0_4102444800.json", "playout", "0.0.8", items=items)

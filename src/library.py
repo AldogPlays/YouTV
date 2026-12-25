@@ -11,6 +11,7 @@ import downloads
 import eligibility
 import storage
 import preferences
+import rolling
 import youtube_session
 
 GIB = 1024**3
@@ -310,7 +311,7 @@ def population(db, root, channels):
     return dict(target_hours=preferences.policy(root)["target_hours"], channels=rows)
 
 
-def plan(db, root, channels, now, scanned_sources, pools):
+def plan(db, root, channels, now, scanned_sources, pools, *, rotation=None):
     policy = preferences.policy(root)
     downloads.recover(db, root)
     # Keep a resume or retry from racing reconciliation of obsolete work.
@@ -321,12 +322,23 @@ def plan(db, root, channels, now, scanned_sources, pools):
     plans = {}
     for channel in channels:
         number = channel["number"]
+        if not policy["target_hours"]:
+            choices = rolling.candidates(db, channel, now, policy["auto_retry"])
+            pool = pools[number]
+            selection = rolling.Plan(root, number, choices, pool, now, requested(db))
+            if rotation is not None and selection.extended:
+                rotation[number] = selection
+            plans[number] = selection.work
+            continue
         fill = not members(db, number) or bool(scanned_sources.intersection(channel["sources"]))
         deficit = policy["target_hours"] * 3600000 - unique_ms(pools[number])
         plans[number] = select_work(db, channel, now, fill=fill,
                                     auto_retry=policy["auto_retry"], deficit=deficit)
     downloads.enqueue(db, {n: [r for r in rows if not intact_media(root, r)]
                            for n, rows in plans.items()}, now, reconcile=True)
+    if rotation and not preferences.load(root).get("storage_pending"):
+        for n, selection in rotation.items():
+            storage.trim(db, root, n, pools[n], selection.keep, now)
     if generation:
         youtube_session.acknowledge(generation)
     return plans

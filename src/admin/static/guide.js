@@ -28,6 +28,7 @@ function details(dialog, channel, airing) {
         image.src = airing.thumbnail;
     }
     add(dialog, 'b', airing.creator || 'Unknown Creator');
+    if (airing.planned) add(dialog, 'p', 'Planned from the Catalogue. Timing and availability may change.');
     const seconds = Math.round(airing.finish - airing.start);
     const duration = Math.floor(seconds / 60) + ' min' + (seconds % 60 ? ' ' + seconds % 60 + ' sec' : '');
     add(dialog, 'p', stamp(airing.start) + ' – ' + clock(airing.finish) + ' · ' + duration);
@@ -119,7 +120,7 @@ export async function guide(view, {tools}) {
                 button.title = name + ' · ' + clock(airing.start) + ' – ' + clock(airing.finish) + ' · ' + airing.title;
                 button.setAttribute('aria-label', button.title);
                 add(button, 'b', airing.title);
-                add(button, 'small', airing.creator || 'Unknown Creator');
+                add(button, 'small', (airing.planned ? 'Planned · ' : '') + (airing.creator || 'Unknown Creator'));
                 button.onclick = () => details(dialog, channel, airing);
                 cells.set(button, airing);
                 if (focus === button.dataset.airing) button.focus({preventScroll: true});

@@ -12,6 +12,7 @@ import time
 import configuration
 import downloads
 import library
+import rolling
 import storage
 import youtube_session
 from . import health
@@ -39,7 +40,11 @@ def incidents(root):
     target = pool["target_hours"]
     for channel in pool["channels"]:
         hours = channel["unique_ms"] / 3600000
-        if hours < target:
+        if not target and channel["playable"] < rolling.WINDOW:
+            number = channel["number"]
+            alerts[f"content-{number}"] = (
+                f"Channel {number} has {channel['playable']} of {rolling.WINDOW} Episodes ready. Check Sources and Downloads.")
+        elif hours < target:
             number = channel["number"]
             alerts[f"content-{number}"] = (
                 f"Channel {number} has {hours:.1f} of {target} unique hours. Check Sources and Downloads.")

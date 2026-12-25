@@ -16,11 +16,13 @@ function poolRow(item, target) {
     const name = element('div', item.number + ' · ' + item.name);
     const hours = item.unique_ms / 3600000;
     const detail = element('div', item.playable + (item.playable === 1 ? ' Episode' : ' Episodes'));
-    const progress = element('div', hours.toLocaleString(undefined, {maximumFractionDigits: 2}) + ' / ' + target + ' h');
+    const progress = element('div', target
+        ? hours.toLocaleString(undefined, {maximumFractionDigits: 2}) + ' / ' + target + ' h'
+        : item.playable + ' / 3 ready');
     const bar = element('progress');
-    bar.setAttribute('aria-label', item.name + ' unique programming hours');
-    bar.max = target;
-    bar.value = hours;
+    bar.setAttribute('aria-label', item.name + (target ? ' unique programming hours' : ' Episodes ready'));
+    bar.max = target || 3;
+    bar.value = target ? hours : item.playable;
     progress.append(bar);
     row.append(name, detail, progress);
     return row;
@@ -98,8 +100,9 @@ export async function downloads(view, {target: selected = 'queue', tools}) {
             button.lastElementChild.textContent = button.dataset.title + ' (' + data[key].length + ')';
         }
         const {channels, target_hours} = data.population;
-        pools.replaceChildren(element('h2', 'Unique programming hours'),
-            element('small', 'Each playable Episode counts once. Repeats in the guide add no time.'),
+        pools.replaceChildren(element('h2', target_hours ? 'Unique programming hours' : 'Rolling cache'),
+            element('small', target_hours ? 'Each playable Episode counts once. Repeats in the guide add no time.'
+                : 'Current Episode, next Episode and one backup. Older downloads stay until published Airings finish.'),
             ...channels.map(channel => poolRow(channel, target_hours)));
         pools.hidden = !channels.length;
         const jobs = data[selected];

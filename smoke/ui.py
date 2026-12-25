@@ -219,6 +219,18 @@ class AdminUI(TransferFixture):
         browser.until("document.body.innerText.includes('Save defaults')")
         self.assertEqual(browser.js("document.querySelector('[name=freshness]').form.elements.cache_gib.value"), '19')
 
+    def test_switch_to_rolling_cache_after_upgrade(self):
+        self.request('/api/download-settings', dict(target_hours=24), self.cookie)
+        browser = self.browser(360)
+        browser.visit('settings/downloads', 'Save download settings')
+        browser.click('Use rolling cache')
+        browser.click('Save download settings')
+        browser.until("document.body.innerText.includes('Download settings saved')")
+        browser.visit('downloads', 'Rolling cache')
+        self.assertIn('0 / 3 ready', browser.content())
+        browser.visit('settings/downloads', 'Save download settings')
+        self.assertEqual(browser.js("document.querySelector('[name=target_hours]').value"), '0')
+
     def test_overlapping_storage_and_download_saves(self):
         browser = self.browser()
         browser.visit('settings', 'Save storage settings')

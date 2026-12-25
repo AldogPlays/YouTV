@@ -10,7 +10,7 @@ YouTV turns YouTube creators and playlists into scheduled channels for **Jellyfi
 
 I designed YouTV to work with an existing Jellyfin server. Two containers handle the rest.
 
-- The **scheduler** runs the web interface, downloads videos with yt-dlp and builds a rolling guide that expands to 24 hours as downloads finish.
+- The **scheduler** runs the web interface, keeps the current episode, the next one and a backup ready by default, and uses catalogue metadata to plan up to 24 hours ahead.
 - The **broadcaster** uses ErsatzTV Next to stream the scheduled programme when someone tunes in.
 
 Mix creators and playlists, give newer uploads more airtime and set download windows or storage limits. Videos shared across channels take up space only once. Public videos work without a YouTube account or API key.

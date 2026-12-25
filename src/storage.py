@@ -142,6 +142,16 @@ def can_retire(video, playable):
     return video not in playable or len(playable) > 1
 
 
+def trim(db, root, number, pool, keep, now):
+    """Release surplus downloads, retaining a fallback until replacements arrive."""
+    keep = keep | withdrawn(db, number, now)
+    for row in library.members(db, number):
+        key = row["video"]
+        if key not in keep and can_retire(key, pool):
+            library.release(db, root, number, row)
+            pool.pop(key, None)
+
+
 def make_room(db, root, number, promised, now, limit, needed, pool, *, filling, pending):
     """A transfer may replace old media only after all promised Airings expire."""
     if needed > limit:

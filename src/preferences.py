@@ -51,7 +51,7 @@ def validate(values):
         raise ValueError("Choose between 1 and 32 concurrent transfers.")
 
 
-POLICY = dict(concurrency=1, bandwidth_mib=5, quality=1080, scan_hours=12, target_hours=24,
+POLICY = dict(concurrency=1, bandwidth_mib=5, quality=1080, scan_hours=12, target_hours=0,
               auto_retry=True, window_start="", window_end="")
 
 
@@ -72,8 +72,8 @@ def validate_policy(values):
         raise ValueError("Choose a supported download resolution.")
     if type(values["scan_hours"]) is not int or not 1 <= values["scan_hours"] <= 168:
         raise ValueError("Set the Source interval between 1 and 168 hours.")
-    if type(values["target_hours"]) is not int or not 1 <= values["target_hours"] <= 8760:
-        raise ValueError("Set the Unique programming hours target between 1 and 8760.")
+    if type(values["target_hours"]) is not int or not 0 <= values["target_hours"] <= 8760:
+        raise ValueError("Set the Unique programming hours target between 0 and 8760.")
     if type(values["auto_retry"]) is not bool:
         raise ValueError("Choose whether to retry failed downloads.")
     start, end = values["window_start"], values["window_end"]

@@ -78,8 +78,8 @@ class Population(TransferFixture):
 
     def test_unique_hours_ignore_reruns_and_stop_without_another_scan(self):
         self.catalogue(30)
-        self.assertEqual(self.population()["target_hours"], 24)
-        for target in (False, 0, -1, 2.5):
+        self.assertEqual(self.population()["target_hours"], 0)
+        for target in (False, -1, 2.5):
             self.assertEqual(self.request("/api/download-settings", dict(target_hours=target), self.cookie)[0], 400)
         self.assertEqual(self.request("/api/download-settings", dict(target_hours=3), self.cookie)[0], 200)
         self.generate()
@@ -178,6 +178,7 @@ class Population(TransferFixture):
         self.assertEqual(len(self.transfers), 3)
 
     def test_small_budget_preserves_first_playable_and_waits_for_capacity(self):
+        self.request("/api/download-settings", dict(target_hours=24), self.cookie)
         self.catalogue(5)
         self.channels = [dict(self.channels[0], cache_gib=7 / 1024**3)]
         self.generate()
@@ -193,6 +194,7 @@ class Population(TransferFixture):
         self.assertEqual(len(self.scans), 1)
 
     def test_fill_does_not_churn_unpublished_files_under_a_tiny_budget(self):
+        self.request("/api/download-settings", dict(target_hours=24), self.cookie)
         self.catalogue(12)
         self.channels = [dict(self.channels[0], cache_gib=14 / 1024**3)]
         self.generate()

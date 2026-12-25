@@ -18,7 +18,8 @@ def listing(root):
     channels = []
     for channel in lineup["channels"]:
         number, identity = channel["number"], channel["tvg_id"]
-        schedule = json.loads((feed / number / "schedule.json").read_text())
+        forecast = feed / number / "guide.json"
+        schedule = json.loads((forecast if forecast.exists() else feed / number / "schedule.json").read_text())
         programmes = ET.parse(feed / "xmltv" / f"{identity}.xml").findall("programme")
         airings = []
         for row, programme in zip(schedule, programmes, strict=True):
@@ -26,6 +27,7 @@ def listing(root):
             if finish > now:
                 icon = programme.find("icon")
                 airings.append(dict(start=datetime.fromisoformat(row["start"]).timestamp(),
+                                    planned=row.get("planned", False),
                                     finish=finish, title=programme.findtext("title") or "Untitled Episode",
                                     description=programme.findtext("desc"),
                                     creator=programme.findtext("sub-title"),

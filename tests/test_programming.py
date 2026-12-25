@@ -118,6 +118,7 @@ class Freshness(TransferFixture):
         return subprocess.CompletedProcess(args, 0, json.dumps(dict(entries=entries)))
 
     def test_new_releases_receive_more_future_airings_only_on_the_boosted_channel(self):
+        self.request("/api/download-settings", dict(target_hours=24), self.cookie)
         self.duration = "300"
         self.generate()
         for edit in [dict(freshness=10), dict(number=102, freshness=1)]:

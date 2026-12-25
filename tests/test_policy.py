@@ -15,7 +15,7 @@ class Policy(TransferFixture):
     def test_edit_restart_and_reject_invalid_changes(self):
         defaults = self.settings()
         self.assertEqual(defaults, dict(concurrency=1, bandwidth_mib=5, quality=1080,
-            scan_hours=12, target_hours=24, auto_retry=True, window_start="", window_end=""))
+            scan_hours=12, target_hours=0, auto_retry=True, window_start="", window_end=""))
         saved = self.settings(dict(quality=720, bandwidth_mib=0, concurrency=2,
                                    window_start="22:00", window_end="05:30"))
         self.server.shutdown()

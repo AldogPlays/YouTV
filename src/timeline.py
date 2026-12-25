@@ -46,7 +46,7 @@ class Publication:
         return timedelta(hours=2) if choices < 2 or number in outstanding else DAY
 
 
-def schedule(videos, previous, now, boost, horizon=DAY):
+def continuing(videos, previous, now):
     # Keep already announced airings, including an in-progress episode.
     rows = []
     cursor = now
@@ -63,6 +63,11 @@ def schedule(videos, previous, now, boost, horizon=DAY):
             break
         rows.append(row)
         cursor = end
+    return rows, cursor, last
+
+
+def schedule(videos, previous, now, boost, horizon=DAY):
+    rows, cursor, last = continuing(videos, previous, now)
     eligible = [v for v in videos if not videos[v].get("published_only")]
     active = [v for v in eligible if not videos[v].get("retiring")] or eligible
     while active and (not rows or cursor < now + horizon):
