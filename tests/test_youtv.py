@@ -51,7 +51,7 @@ class PlaybackTests(MediaTestCase):
             for channel in channels:
                 channel["sources"] = ["source"]
             with patch("library.playable", side_effect=pools), patch("library.index", return_value=set()), \
-                 patch("library.members", return_value=[1]), patch("library.fetch") as fetch:
+                 patch("library.fetch") as fetch:
                 youtv.generate(root, channels, False)
                 fetch.assert_not_called()
             root = root / "current"
