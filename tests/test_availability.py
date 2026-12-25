@@ -60,12 +60,14 @@ class IndependentChannels(PlaybackFixture, MediaTestCase):
         original = ET.parse(guide).findall("programme")
         self.outages.add(self.first["sources"][0])
         self.assertEqual(self.generate(1, channels), ["101"])
+        self.assertEqual(ET.parse(guide).find("programme").attrib, original[1].attrib)
         self.assertEqual(self.generate(2, channels, offline=True), ["101"])
+        previous = ET.parse(guide).findall("programme")
         self.outages.clear()
         self.assertEqual(self.generate(3, channels), ["102", "101"])
         extended = ET.parse(guide).findall("programme")
-        self.assertEqual(extended[0].attrib, original[3].attrib)
-        self.assertEqual(extended[-1].get("stop"), "20261223030000 +0000")
+        self.assertEqual(extended[0].attrib, previous[1].attrib)
+        self.assertEqual(extended[-1].get("stop"), "20261222050000 +0000")
 
     def test_empty_startup_and_disabled_channel_leave_no_playout(self):
         channels = [dict(self.first, sources=[]), dict(self.other, enabled=False)]

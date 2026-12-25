@@ -47,7 +47,7 @@ class Eligibility(TransferFixture):
         self.channels[1]["filters"] = {self.source: dict(rules, exclude=["FILM"])}
         self.generate()
         original = self.guide(101)
-        self.assertEqual(len(original), 24)
+        self.assertEqual(len(original), 2)
         self.assertFalse(self.guide(102))
         rules["max_seconds"] = 3599
         rules["min_seconds"] = 0
@@ -68,7 +68,7 @@ class Eligibility(TransferFixture):
             self.generate()
         self.assertEqual(self.transfers, ["https://www.youtube.com/watch?v=ABCDEFGHIJK"])
         self.assertFalse(self.guide(101))
-        self.assertEqual(len(self.guide(102)), 24)
+        self.assertEqual(len(self.guide(102)), 2)
 
     def test_restricted_download_requires_session_and_cached_playout_respects_opt_out(self):
         self.enterContext(patch.dict(os.environ, YOUTV_PRIVATE=str(self.root / "private")))
@@ -84,7 +84,7 @@ class Eligibility(TransferFixture):
         self.generate()
         self.assertEqual(len(self.transfers), 1)
         original = self.guide(101)
-        self.assertEqual(len(original), 24)
+        self.assertEqual(len(original), 2)
         self.assertFalse(self.guide(102))
         self.channels[0]["allow_restricted"] = False
         self.clock += 3600
@@ -99,7 +99,7 @@ class Eligibility(TransferFixture):
             channel["sources"] = [source]
         self.channels[1]["filters"] = {source: dict(videos=False, streams=True, from_date="2026-12-22")}
         self.generate()
-        self.assertEqual(len(self.guide(102)), 24)
+        self.assertEqual(len(self.guide(102)), 2)
         self.assertEqual(len(self.guide(101)), 0)
 
     def test_missing_transfer_metadata_retains_catalogue_date_and_title(self):
@@ -115,4 +115,4 @@ class Eligibility(TransferFixture):
 
         with patch.object(self, "downloader", side_effect=sparse):
             self.generate()
-        self.assertEqual(len(self.guide(101)), 24)
+        self.assertEqual(len(self.guide(101)), 2)

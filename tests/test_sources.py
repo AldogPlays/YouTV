@@ -84,9 +84,9 @@ class Sources(AdminServer):
         self.assertEqual(channels, [dict(first, sources=[]), other])
         self.assertEqual(fixture.generate(1, channels, offline=True), ["101", "102"])
         self.assertEqual(json.loads(guide.read_text()), original[1:])
-        self.assertEqual(fixture.generate(2, channels), ["101", "102"])
-        self.assertEqual(json.loads(guide.read_text()), original[2:])
-        self.assertEqual(len(json.loads((fixture.feed / "102/schedule.json").read_text())), 24)
+        self.assertEqual(fixture.generate(2, channels), ["102"])
+        self.assertFalse(guide.exists())
+        self.assertEqual(len(json.loads((fixture.feed / "102/schedule.json").read_text())), 2)
         self.assertEqual(next((fixture.root / "media").glob("*.mp4")).read_bytes(), b"episode")
 
     def test_filter_assignment_and_validation(self):

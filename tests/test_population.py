@@ -1,5 +1,6 @@
 """Channel population observed through HTTPS and the published XMLTV guide."""
 from contextlib import closing
+from datetime import datetime
 import json
 import subprocess
 from unittest.mock import patch
@@ -22,7 +23,7 @@ class Population(TransferFixture):
         return ET.parse(self.data / f"current/xmltv/youtv.{number}.xml").findall("programme")
 
     def test_first_playback_survives_interrupted_fill(self):
-        self.channels[0]["sources"].append("https://www.youtube.com/@extra")
+        self.catalogue(3)
         download = self.downloader
 
         def stop_second(args, **kwargs):
@@ -35,14 +36,28 @@ class Population(TransferFixture):
         with self.assertRaises(KeyboardInterrupt):
             self.generate()
         self.downloader = download
+        first = self.guide()[0].attrib
+        self.clock += 300
         self.generate(offline=True)
-        self.assertEqual(len(self.guide()), 2)
+        self.assertEqual(len(self.guide()), 3)
+        self.generate()
+        self.assertEqual(len(self.transfers), 3)
+        items = json.loads((self.data / "current/101/playout/0_4102444800.json").read_text())["items"]
+        self.assertEqual(self.guide()[0].attrib, first)
+        self.assertEqual(len({item["source"]["path"] for item in items[2:5]}), 3)
+        for item, programme in zip(items, self.guide(), strict=True):
+            self.assertEqual(datetime.fromisoformat(item["start"]),
+                             datetime.strptime(programme.get("start"), "%Y%m%d%H%M%S %z"))
+
+    def test_cached_second_episode_joins_the_first_open_slot(self):
+        self.channels[1]["sources"] = ["https://www.youtube.com/@extra"]
+        self.generate()
+        self.channels[0]["sources"].extend(self.channels[1]["sources"])
+        self.clock += 300
         self.generate()
         self.assertEqual(len(self.transfers), 2)
         items = json.loads((self.data / "current/101/playout/0_4102444800.json").read_text())["items"]
-        self.assertEqual(items[0]["source"], items[1]["source"])
         self.assertNotEqual(items[1]["source"], items[2]["source"])
-        self.assertEqual(len(items), len(self.guide()))
 
     def population(self):
         status, body, _ = self.request("/api/population", cookie=self.cookie)
@@ -146,6 +161,14 @@ class Population(TransferFixture):
                 return subprocess.CompletedProcess(args, 0, json.dumps(dict(entries=entries)))
             return download(args, **kwargs)
 
+        def interrupt(args, **kwargs):
+            if "--flat-playlist" not in args and len(self.transfers) == 2:
+                raise KeyboardInterrupt
+            return unknown(args, **kwargs)
+
+        self.downloader = interrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.generate()
         self.downloader = unknown
         self.generate()
         jobs = {j["video"]: j["channels"] for j in self.jobs()["history"]}

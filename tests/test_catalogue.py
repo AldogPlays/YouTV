@@ -44,7 +44,7 @@ class Catalogue(TransferFixture):
         change(None, False)
         self.generate(offline=True)
         self.assertEqual(guide(101), original[1:])
-        self.assertEqual(len(guide(102)), 24)
+        self.assertEqual(len(guide(102)), 2)
         self.assertEqual(self.browse(availability="excluded")[0]["excluded"], [101])
         self.assertEqual(self.browse(channel=102, availability="excluded"), [])
         change(101, False)

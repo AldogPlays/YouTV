@@ -38,10 +38,12 @@ class Publication:
             return True
         return False
 
-    def horizon(self, number, outstanding, final):
-        if not final and number in self.midpoints and number in outstanding:
+    def horizon(self, number, videos, outstanding, final):
+        if not final and number in self.midpoints:
             return timedelta(0)
-        return timedelta(hours=2) if number in outstanding else DAY
+        # Queue state alone misses failed transfers and local shares awaiting admission.
+        choices = sum(not v.get("published_only") for v in videos.values())
+        return timedelta(hours=2) if choices < 2 or number in outstanding else DAY
 
 
 def schedule(videos, previous, now, boost, horizon=DAY):

@@ -23,7 +23,7 @@ class Guide(TransferFixture):
         self.generate()
         first, second = self.listings()["channels"]
         self.assertEqual([first["id"], second["id"]], ["youtv.101", "youtv.102"])
-        self.assertEqual(len(first["airings"]), 24)
+        self.assertEqual(len(first["airings"]), 2)
         self.clock += 3599
         self.assertEqual(self.listings()["channels"][0], first)
         self.clock += 1
@@ -34,7 +34,7 @@ class Guide(TransferFixture):
         self.assertEqual(refreshed["now"], self.clock)
         row = refreshed["channels"][0]
         self.assertEqual(row["name"], "Evening")
-        self.assertEqual(len(row["airings"]), 24)
+        self.assertEqual(len(row["airings"]), 2)
         feed = self.data / "current"
         items = json.loads((feed / "101/playout/0_4102444800.json").read_text())["items"]
         programmes = ET.parse(feed / "xmltv/youtv.101.xml").findall("programme")

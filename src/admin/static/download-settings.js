@@ -17,7 +17,7 @@ export async function downloadSettings(panel, bind) {
                 <option value="true">Automatically</option><option value="false">Manually</option>
             </select></label>
         </div>
-        <p>Channels can play after one Episode. Filling stops at the target or when space or eligible Episodes run out. While downloads are pending or active, the guide grows to two hours ahead. When the queue clears, it expands to 24 hours. Published Airings stay in place.</p>
+        <p>Channels can play after one Episode. Filling stops at the target or when space or eligible Episodes run out. The guide grows to two hours ahead, then expands to 24 hours once two or more Episodes are eligible and no downloads are pending or active. Published Airings stay in place.</p>
         <p>Bandwidth is split evenly among configured slots. Download quality is independent of broadcast targets. Compatible streams can pass through at their original resolution.</p>
         <div class="fields">
             <label>Start (UTC)<input name="window_start" type="time"></label>

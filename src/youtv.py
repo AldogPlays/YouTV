@@ -85,7 +85,8 @@ def _generate(root, channels, fetch, *, offline, state, applied):
                 if not videos:
                     continue
                 try:
-                    rows = timeline.advance(root, channel, videos, clock, publication.horizon(n, outstanding, final))
+                    horizon = publication.horizon(n, videos, outstanding, final)
+                    rows = timeline.advance(root, channel, videos, clock, horizon)
                 except (ValueError, KeyError, TypeError, OSError, sqlite3.Error):
                     statuses[n] = availability.describe(channel, error="Cannot advance schedule or history.")
                     continue
@@ -107,7 +108,9 @@ def _generate(root, channels, fetch, *, offline, state, applied):
         if not offline:
             ready = [c for c in channels if c["number"] in pools]
             work = library.plan(db, root, ready, now, scanned_sources, pools)
-            if any(pools.values()) and any(work.values()):
+            # A batch of local shares can finish before we extend the guide.
+            if any(pools.values()) and any(not library.intact_media(root, row)
+                                           for picks in work.values() for row in picks):
                 publish()
 
             def progress():

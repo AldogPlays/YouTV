@@ -243,7 +243,8 @@ def select_work(db, channel, now, *, fill=True, auto_retry=True, deficit=0):
         if rows:
             choices[source] = rows
     waiting = {row[0] for row in db.execute(
-        "SELECT video FROM downloads WHERE state IN ('pending', 'failed')")}
+        """SELECT video FROM downloads WHERE state IN ('pending', 'failed')
+           AND ? IN (SELECT value FROM json_each(channels))""", (number,))}
     pending = {r["video"]: r for rows in choices.values() for r in rows if r["video"] in waiting}
     if deficit > 0:
         # Bound each cycle even when flat-playlist durations are missing.
